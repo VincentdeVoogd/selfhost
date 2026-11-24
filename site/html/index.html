@@ -25,10 +25,13 @@
  │ HTTP → HTTPS redirect    │  security headers
  └────────────┬─────────────┘
               │ netwerk: proxy
-      ┌───────┴────────┬──────────────┐
-      ▼                ▼              ▼
-  info.            robot.        traefik.
-  (deze pagina)    (Flask-app)   (dashboard)
+      ┌───────┴────────┬──────────────┬──────────────┐
+      ▼                ▼              ▼              ▼
+  info.            robot.        traefik.      recepten.
+  (deze pagina)    (Flask-app)   (dashboard)   (Mealie)
+                                                     │ netwerk: mealie-internal
+                                                     ▼   (internal, niet publiek)
+                                                 PostgreSQL
       </pre>
     </section>
 
@@ -44,7 +47,7 @@
           <tr><td>robot.</td><td>Robot-programmeertool</td><td>Eigen Flask-applicatie: controleert en simuleert robotcode.</td><td class="ok">online</td></tr>
           <tr><td>auth.</td><td>Authelia</td><td>Single sign-on voor alle diensten via Traefik-middleware.</td><td class="todo">gepland</td></tr>
           <tr><td>—</td><td>Backups</td><td>Nachtelijke, versleutelde backups van volumes en databasedumps.</td><td class="todo">gepland</td></tr>
-          <tr><td>—</td><td>Dienst met database</td><td>Database enkel op een intern netwerk, niet publiek.</td><td class="todo">gepland</td></tr>
+          <tr><td>recepten.</td><td>Mealie + PostgreSQL</td><td>Recepten bewaren, maaltijden plannen voor mijn mealprep en automatisch een boodschappenlijst maken. De database zit enkel op een intern netwerk en is niet publiek.</td><td class="ok">online</td></tr>
         </tbody>
       </table>
     </section>

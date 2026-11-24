@@ -102,9 +102,63 @@ services:
       - traefik.http.routers.info.entrypoints=websecure
       - traefik.http.services.info.loadbalancer.server.port=8080
 
+  mealie:
+    image: ghcr.io/mealie-recipes/mealie:v3.31.0
+    container_name: mealie
+    restart: unless-stopped
+    depends_on:
+      mealie-db:
+        condition: service_healthy
+    environment:
+      BASE_URL: https://recepten.${DOMAIN}
+      ALLOW_SIGNUP: "false"
+      TZ: Europe/Brussels
+      DB_ENGINE: postgres
+      POSTGRES_SERVER: mealie-db
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: mealie
+      POSTGRES_USER: mealie
+      POSTGRES_PASSWORD: ${MEALIE_DB_PASSWORD:?MEALIE_DB_PASSWORD ontbreekt in .env}
+    volumes:
+      - mealie-data:/app/data
+    networks:
+      - proxy           # bereikbaar via Traefik + internet voor recept-imports
+      - mealie-internal # enkel om met de database te praten
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.mealie.rule=Host(`recepten.${DOMAIN}`)
+      - traefik.http.routers.mealie.entrypoints=websecure
+      - traefik.http.services.mealie.loadbalancer.server.port=9000
+
+  mealie-db:
+    image: postgres:17-alpine
+    container_name: mealie-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: mealie
+      POSTGRES_USER: mealie
+      POSTGRES_PASSWORD: ${MEALIE_DB_PASSWORD:?MEALIE_DB_PASSWORD ontbreekt in .env}
+    volumes:
+      - mealie-db:/var/lib/postgresql/data
+    networks:
+      - mealie-internal # geen Traefik-labels, geen ports: niet publiek
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mealie -d mealie"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
 networks:
   proxy:
     name: proxy
+  mealie-internal:
+    internal: true  # geen verbinding met de buitenwereld
 
 volumes:
   traefik-certs:
+  mealie-data:
+  mealie-db:
