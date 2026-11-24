@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Selfhost – Vincent de Voogd</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <h1>Mijn self-hosted setup</h1>
+    <p>DevOps-project, AP Hogeschool Antwerpen. Deze pagina legt uit hoe mijn omgeving in elkaar zit en waarom elke dienst er staat.</p>
+  </header>
+
+  <main>
+    <section>
+      <h2>Architectuur</h2>
+      <p>Alle diensten draaien als Docker-containers, beschreven in één <code>docker-compose.yml</code> in Git. Enkel de reverse proxy is van buitenaf bereikbaar; de rest zit achter de proxy op een intern Docker-netwerk.</p>
+      <pre class="schema">
+ Internet
+    │  HTTPS (443)
+    ▼
+ ┌──────────────────────────┐
+ │ Traefik (reverse proxy)  │  Let's Encrypt-certificaten
+ │ HTTP → HTTPS redirect    │  security headers
+ └────────────┬─────────────┘
+              │ netwerk: proxy
+      ┌───────┴────────┬──────────────┐
+      ▼                ▼              ▼
+  info.            robot.        traefik.
+  (deze pagina)    (Flask-app)   (dashboard)
+      </pre>
+    </section>
+
+    <section>
+      <h2>Diensten</h2>
+      <table>
+        <thead>
+          <tr><th>Subdomein</th><th>Dienst</th><th>Waarom</th><th>Status</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>—</td><td>Traefik</td><td>Reverse proxy: verdeelt verkeer over subdomeinen en regelt TLS automatisch.</td><td class="ok">online</td></tr>
+          <tr><td>info.</td><td>nginx</td><td>Deze statische pagina met uitleg over de setup.</td><td class="ok">online</td></tr>
+          <tr><td>robot.</td><td>Robot-programmeertool</td><td>Eigen Flask-applicatie: controleert en simuleert robotcode.</td><td class="ok">online</td></tr>
+          <tr><td>auth.</td><td>Authelia</td><td>Single sign-on voor alle diensten via Traefik-middleware.</td><td class="todo">gepland</td></tr>
+          <tr><td>—</td><td>Backups</td><td>Nachtelijke, versleutelde backups van volumes en databasedumps.</td><td class="todo">gepland</td></tr>
+          <tr><td>—</td><td>Dienst met database</td><td>Database enkel op een intern netwerk, niet publiek.</td><td class="todo">gepland</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>Beveiliging en hygiëne</h2>
+      <ul>
+        <li>Enkel poort 80 en 443 staan open; 80 stuurt door naar HTTPS.</li>
+        <li>Containers worden pas publiek als ze expliciet <code>traefik.enable=true</code> hebben.</li>
+        <li>Secrets staan in <code>.env</code>, niet in Git. Een <code>.env.example</code> toont welke variabelen nodig zijn.</li>
+        <li>Containers draaien zonder extra rechten (<code>cap_drop: ALL</code>, <code>no-new-privileges</code>) en waar mogelijk als non-root met een read-only bestandssysteem.</li>
+        <li>Image-versies zijn vastgepind.</li>
+      </ul>
+    </section>
+  </main>
+
+  <footer>
+    <p>Vincent de Voogd · configuratie op <a href="https://github.com/VincentdeVoogd/selfhost">GitHub</a></p>
+  </footer>
+</body>
+</html>
