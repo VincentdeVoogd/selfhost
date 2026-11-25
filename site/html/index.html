@@ -9,13 +9,19 @@
 <body>
   <header>
     <h1>Mijn self-hosted setup</h1>
-    <p>DevOps-project, AP Hogeschool Antwerpen. Deze pagina legt uit hoe mijn omgeving in elkaar zit en waarom elke dienst er staat.</p>
+    <p>DevOps-project, AP Hogeschool Antwerpen. Deze pagina legt uit welke diensten ik draai, waarom ik ze gekozen heb en hoe je de hele setup zelf kan uitrollen.</p>
+    <nav>
+      <a href="#overzicht">Overzicht</a>
+      <a href="#diensten">Diensten</a>
+      <a href="#deployment">Deployment</a>
+      <a href="#beveiliging">Beveiliging</a>
+    </nav>
   </header>
 
   <main>
-    <section>
-      <h2>Architectuur</h2>
-      <p>Alle diensten draaien als Docker-containers, beschreven in één <code>docker-compose.yml</code> in Git. Enkel de reverse proxy is van buitenaf bereikbaar; de rest zit achter de proxy op een intern Docker-netwerk.</p>
+    <section id="overzicht">
+      <h2>Overzicht</h2>
+      <p>Alle diensten draaien als Docker-containers en staan beschreven in één <code>docker-compose.yml</code> in Git. Enkel de reverse proxy Traefik luistert op poort 80 en 443. Alle andere containers hebben geen open poorten en zijn alleen via Traefik bereikbaar.</p>
       <pre class="schema">
  Internet
     │  HTTPS (443)
@@ -33,33 +39,146 @@
                                                      ▼   (internal, niet publiek)
                                                  PostgreSQL
       </pre>
-    </section>
-
-    <section>
-      <h2>Diensten</h2>
       <table>
         <thead>
-          <tr><th>Subdomein</th><th>Dienst</th><th>Waarom</th><th>Status</th></tr>
+          <tr><th>Subdomein</th><th>Dienst</th><th>Status</th></tr>
         </thead>
         <tbody>
-          <tr><td>—</td><td>Traefik</td><td>Reverse proxy: verdeelt verkeer over subdomeinen en regelt TLS automatisch.</td><td class="ok">online</td></tr>
-          <tr><td>info.</td><td>nginx</td><td>Deze statische pagina met uitleg over de setup.</td><td class="ok">online</td></tr>
-          <tr><td>robot.</td><td>Robot-programmeertool</td><td>Eigen Flask-applicatie: controleert en simuleert robotcode.</td><td class="ok">online</td></tr>
-          <tr><td>auth.</td><td>Authelia</td><td>Single sign-on voor alle diensten via Traefik-middleware.</td><td class="todo">gepland</td></tr>
-          <tr><td>—</td><td>Backups</td><td>Nachtelijke, versleutelde backups van volumes en databasedumps.</td><td class="todo">gepland</td></tr>
-          <tr><td>recepten.</td><td>Mealie + PostgreSQL</td><td>Recepten bewaren, maaltijden plannen voor mijn mealprep en automatisch een boodschappenlijst maken. De database zit enkel op een intern netwerk en is niet publiek.</td><td class="ok">online</td></tr>
+          <tr><td>traefik.</td><td>Traefik (reverse proxy + dashboard)</td><td class="ok">online</td></tr>
+          <tr><td>info.</td><td>nginx (deze pagina)</td><td class="ok">online</td></tr>
+          <tr><td>robot.</td><td>Robot-programmeertool (eigen applicatie)</td><td class="ok">online</td></tr>
+          <tr><td>recepten.</td><td>Mealie + PostgreSQL</td><td class="ok">online</td></tr>
+          <tr><td>auth.</td><td>Authelia (single sign-on)</td><td class="todo">gepland</td></tr>
+          <tr><td>—</td><td>Backups</td><td class="todo">gepland</td></tr>
         </tbody>
       </table>
     </section>
 
-    <section>
+    <section id="diensten">
+      <h2>Diensten</h2>
+
+      <article>
+        <h3>Traefik</h3>
+        <h4>Algemeen doel</h4>
+        <p>Traefik is een reverse proxy. Het ontvangt al het binnenkomende webverkeer en stuurt elke aanvraag op basis van het subdomein door naar de juiste container. Daarnaast vraagt Traefik automatisch TLS-certificaten aan bij Let's Encrypt en vernieuwt het die ook zelf.</p>
+        <h4>Motivatie</h4>
+        <p>Ik wil al mijn diensten via één domein en één open poort aanbieden, met HTTPS, zonder voor elke dienst apart certificaten te beheren. Ik koos voor Traefik omdat we het in de les gezien hebben en omdat het zijn configuratie rechtstreeks uit Docker-labels leest. Een nieuwe dienst toevoegen is daardoor een paar regels in <code>docker-compose.yml</code>, zonder een apart configuratiebestand aan te passen.</p>
+        <p>Nginx Proxy Manager werkt via een webinterface. Dan staat de configuratie in een database in plaats van in Git, en dat botst met de eis dat alles reproduceerbaar in versiebeheer staat. Caddy is ook eenvoudig, maar mist de automatische ontdekking van containers zonder extra plugin.</p>
+        <h4>Technische opmerkingen</h4>
+        <ul>
+          <li><strong>Configuratie via <code>command:</code>-flags</strong> in plaats van een <code>traefik.yml</code>. Zo kan ik variabelen uit <code>.env</code> gebruiken, zoals <code>${ACME_EMAIL}</code>. Traefik kan zelf geen variabelen invullen in zijn configuratiebestand.</li>
+          <li><strong><code>exposedbydefault=false</code></strong>: een container wordt pas publiek als hij expliciet het label <code>traefik.enable=true</code> heeft. Een database kan dus nooit per ongeluk online komen.</li>
+          <li><strong>Twee entrypoints</strong>: <code>web</code> (80) stuurt alles door naar <code>websecure</code> (443). Op <code>websecure</code> staan voor elke dienst standaard de certresolver en de middleware <code>security-headers</code>.</li>
+          <li><strong>TLS-challenge</strong> voor Let's Encrypt. Standaard gebruik ik de staging-server, om tijdens het testen niet tegen rate limits aan te lopen. In productie zet je <code>ACME_CA_SERVER</code> in <code>.env</code> op de productieserver.</li>
+          <li><strong><code>traefik/dynamic/middlewares.yml</code></strong> (file provider) bevat de security headers (HSTS, nosniff, frameDeny, referrer-policy) en verplicht minimaal TLS 1.2.</li>
+          <li>Het <strong>dashboard</strong> staat op <code>traefik.</code> en is voorlopig afgeschermd met basic auth. De gebruiker en de bcrypt-hash komen uit <code>.env</code>. Later vervang ik dat door Authelia.</li>
+          <li>De Docker-socket is <strong>read-only</strong> gemount, zodat Traefik containers kan zien maar niet kan aanpassen. Certificaten staan in het volume <code>traefik-certs</code>, zodat ze een herstart overleven.</li>
+        </ul>
+      </article>
+
+      <article>
+        <h3>Infopagina (nginx)</h3>
+        <h4>Algemeen doel</h4>
+        <p>Nginx is een webserver. Hier serveert hij enkel deze statische pagina, waarop ik uitleg hoe mijn setup in elkaar zit.</p>
+        <h4>Motivatie</h4>
+        <p>De pagina bestaat uit vaste HTML en CSS, dus een volledige CMS of eigen backend is overbodig. Nginx is licht, snel en bekend. Ik gebruik de <em>unprivileged</em>-variant, omdat die standaard als gewone gebruiker draait in plaats van als root.</p>
+        <h4>Technische opmerkingen</h4>
+        <ul>
+          <li>Image <code>nginxinc/nginx-unprivileged</code>, luistert op poort 8080. Een gewone gebruiker mag geen poort onder 1024 openen.</li>
+          <li><code>read_only: true</code> met enkel een <code>tmpfs</code> op <code>/tmp</code>: de container kan zijn eigen bestanden niet wijzigen. De HTML en de configuratie zijn read-only gemount vanuit de repo (<code>site/</code>).</li>
+          <li><code>site/nginx.conf</code> verbergt de nginx-versie (<code>server_tokens off</code>) en zet een strikte Content-Security-Policy. De pagina laadt niets van externe bronnen.</li>
+          <li>De healthcheck gebruikt <code>127.0.0.1</code> in plaats van <code>localhost</code>. In Alpine verwijst <code>localhost</code> eerst naar IPv6, terwijl nginx enkel op IPv4 luistert. De container werd daardoor als <em>unhealthy</em> gemarkeerd, en Traefik negeert zulke containers.</li>
+        </ul>
+      </article>
+
+      <article>
+        <h3>Robot-programmeertool (eigen applicatie)</h3>
+        <h4>Algemeen doel</h4>
+        <p>Een webapplicatie die ik zelf geschreven heb in Python met Flask. Je schrijft een klein programma met de commando's <code>move(n)</code>, <code>turn_left()</code> en <code>turn_right()</code>. De app controleert de code en voert ze stap voor stap uit op een bord, met undo. Er is ook een modus waarin meerdere robots tegelijk bewegen.</p>
+        <h4>Motivatie</h4>
+        <p>Dit is mijn eigen project uit het vak Python Advanced. Ik gebruik het om de leerstof (Visitor, Command pattern en asyncio) te oefenen voor het examen. Door het te hosten kan ik het overal openen, zonder lokaal een Python-omgeving op te zetten.</p>
+        <h4>Technische opmerkingen</h4>
+        <ul>
+          <li>De ingevoerde code wordt <strong>nooit uitgevoerd</strong>. Ze wordt geparsed met <code>ast</code> en gecontroleerd door een Visitor. Enkel de drie toegelaten commando's met geldige argumenten worden omgezet naar Command-objecten. Zo is er geen risico op code-injectie.</li>
+          <li>Het image wordt gebouwd uit <code>robot/Dockerfile</code>, op basis van <code>python:3.14-slim</code> met <code>uv</code>. De dependencies komen exact uit <code>uv.lock</code> (<code>uv sync --locked</code>), dus elke build is identiek.</li>
+          <li>De app draait met <strong>gunicorn</strong>, niet met de Flask-devserver, en als non-root gebruiker (<code>appuser</code>, uid 10001).</li>
+          <li>Gunicorn draait met <strong>1 worker</strong> en 4 threads. De toestand van het bord staat in het geheugen van het proces. Met meerdere workers zou elke aanvraag een andere toestand kunnen zien.</li>
+          <li>In compose: <code>cap_drop: ALL</code>, <code>no-new-privileges</code> en geen open poorten. De app is enkel bereikbaar via Traefik op poort 5000.</li>
+        </ul>
+      </article>
+
+      <article>
+        <h3>Mealie + PostgreSQL</h3>
+        <h4>Algemeen doel</h4>
+        <p>Mealie is een receptenbeheerder en maaltijdplanner. Je importeert recepten via een URL of voert ze zelf in. Daarna plan je ze in op een weekkalender, en Mealie maakt er automatisch een boodschappenlijst van. PostgreSQL is de database waarin Mealie alle recepten en plannen bewaart.</p>
+        <h4>Motivatie</h4>
+        <p>Ik volg een eetschema met mealprep, en mijn recepten stonden verspreid over pdf's, screenshots en bladwijzers. Met Mealie staan ze op één plek, plan ik mijn week en heb ik in de winkel mijn boodschappenlijst op mijn gsm. Tandoor is een vergelijkbaar alternatief, maar uitgebreider en zwaarder dan ik nodig heb. Mealie is eenvoudiger en heeft een goede API, waarmee ik mijn bestaande recepten in één keer kon importeren.</p>
+        <h4>Technische opmerkingen</h4>
+        <ul>
+          <li><strong>PostgreSQL in plaats van de standaard SQLite</strong>. De data zit zo in een echte database die ik apart kan dumpen voor backups, en fuzzy search werkt enkel met Postgres.</li>
+          <li>De database zit <strong>enkel op het netwerk <code>mealie-internal</code></strong>. Dat netwerk heeft <code>internal: true</code>, dus het heeft geen verbinding met de buitenwereld. De database heeft geen open poorten en geen Traefik-labels. Alleen Mealie kan ermee praten.</li>
+          <li>Mealie zit ook op het <code>proxy</code>-netwerk. Dat is nodig voor Traefik, en om recepten van websites te kunnen importeren.</li>
+          <li><code>depends_on</code> met <code>condition: service_healthy</code>: Mealie start pas als <code>pg_isready</code> meldt dat de database klaar is.</li>
+          <li>Het databasewachtwoord komt uit <code>.env</code> (<code>MEALIE_DB_PASSWORD</code>). Ontbreekt het, dan weigert <code>docker compose</code> te starten (<code>${VAR:?…}</code>) in plaats van met een leeg wachtwoord te draaien.</li>
+          <li><code>ALLOW_SIGNUP=false</code>: vreemden kunnen geen account aanmaken. De standaardlogin heb ik na de eerste start meteen gewijzigd.</li>
+          <li>De volumes <code>mealie-data</code> (afbeeldingen en geheime sleutels) en <code>mealie-db</code> (database) moeten allebei in de backup.</li>
+        </ul>
+      </article>
+    </section>
+
+    <section id="deployment">
+      <h2>Deployment</h2>
+      <p>De volledige configuratie staat in de Git-repository <a href="https://github.com/VincentdeVoogd/selfhost">VincentdeVoogd/selfhost</a>. Secrets staan niet in Git. Ze komen uit een lokaal <code>.env</code>-bestand, en <code>.env.example</code> toont welke variabelen nodig zijn.</p>
+
+      <h3>Vereisten</h3>
+      <ul>
+        <li>Een machine met Docker Engine en de Docker Compose-plugin (Linux, of Docker Desktop op Windows of macOS).</li>
+        <li>Poort 80 en 443 vrij.</li>
+        <li>Voor publieke toegang: een domeinnaam waarvan de subdomeinen naar de server wijzen.</li>
+      </ul>
+
+      <h3>Stappen</h3>
+      <ol>
+        <li>Repository clonen:
+          <pre>git clone https://github.com/VincentdeVoogd/selfhost.git
+cd selfhost</pre></li>
+        <li><code>.env</code> aanmaken op basis van het voorbeeld:
+          <pre>cp .env.example .env</pre>
+          Vul daarna in:
+          <ul>
+            <li><code>DOMAIN</code>: het domein, of <code>localhost</code> om lokaal te testen.</li>
+            <li><code>ACME_EMAIL</code>: het mailadres voor Let's Encrypt.</li>
+            <li><code>ACME_CA_SERVER</code>: leeg laten voor staging, of de productie-URL voor geldige certificaten.</li>
+            <li><code>TRAEFIK_DASHBOARD_USERS</code>: genereren met <code>docker run --rm httpd:2.4-alpine htpasswd -nbB admin &lt;wachtwoord&gt;</code> en tussen enkele quotes zetten.</li>
+            <li><code>MEALIE_DB_PASSWORD</code>: een lang willekeurig wachtwoord.</li>
+          </ul>
+        </li>
+        <li>Alles starten:
+          <pre>docker compose up -d --build</pre>
+          Compose bouwt het image van de robot-app, haalt de andere (vastgepinde) images op, maakt de netwerken en volumes aan en start de containers in de juiste volgorde.</li>
+        <li>Controleren met <code>docker compose ps</code>. Alle containers moeten <em>healthy</em> zijn.</li>
+        <li>De diensten zijn bereikbaar op <code>https://info.&lt;DOMAIN&gt;</code>, <code>robot.</code>, <code>recepten.</code> en <code>traefik.</code>. Bij Mealie log je de eerste keer in met de standaardlogin en wijzig je die meteen.</li>
+      </ol>
+
+      <h3>Updaten</h3>
+      <p>Een wijziging aan de configuratie of code gaat via Git. Op de server haal ik ze binnen met <code>git pull</code> en pas ik ze toe met <code>docker compose up -d --build</code>. Compose maakt enkel de containers opnieuw aan waarvan de configuratie of het image veranderd is.</p>
+
+      <h3>Publieke bereikbaarheid</h3>
+      <p class="note">Nog te bepalen: VPS met tunnel of Tailscale. Momenteel draait de setup lokaal (<code>DOMAIN=localhost</code>) met self-signed certificaten. Deze sectie vul ik aan zodra de server publiek bereikbaar is.</p>
+
+      <h3>Automatisering</h3>
+      <p class="note">Gepland: een CI/CD-pipeline waarbij een push naar <code>main</code> de nieuwe versie automatisch uitrolt op de server.</p>
+    </section>
+
+    <section id="beveiliging">
       <h2>Beveiliging en hygiëne</h2>
       <ul>
-        <li>Enkel poort 80 en 443 staan open; 80 stuurt door naar HTTPS.</li>
-        <li>Containers worden pas publiek als ze expliciet <code>traefik.enable=true</code> hebben.</li>
-        <li>Secrets staan in <code>.env</code>, niet in Git. Een <code>.env.example</code> toont welke variabelen nodig zijn.</li>
-        <li>Containers draaien zonder extra rechten (<code>cap_drop: ALL</code>, <code>no-new-privileges</code>) en waar mogelijk als non-root met een read-only bestandssysteem.</li>
-        <li>Image-versies zijn vastgepind.</li>
+        <li>Enkel poort 80 en 443 staan open, en 80 stuurt door naar HTTPS.</li>
+        <li>Containers worden pas publiek met <code>traefik.enable=true</code>. Interne diensten zitten op een eigen intern netwerk.</li>
+        <li>Secrets staan in <code>.env</code>, niet in Git.</li>
+        <li>Containers draaien zonder extra rechten (<code>cap_drop: ALL</code> en <code>no-new-privileges</code> waar mogelijk), als non-root en waar mogelijk met een read-only bestandssysteem.</li>
+        <li>Alle image-versies zijn vastgepind, dus een update gebeurt bewust en niet per ongeluk.</li>
+        <li>Elke container heeft een healthcheck, of wacht op die van zijn afhankelijkheden.</li>
       </ul>
     </section>
   </main>
