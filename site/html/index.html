@@ -161,13 +161,60 @@ cd selfhost</pre></li>
       </ol>
 
       <h3>Updaten</h3>
-      <p>Een wijziging aan de configuratie of code gaat via Git. Op de server haal ik ze binnen met <code>git pull</code> en pas ik ze toe met <code>docker compose up -d --build</code>. Compose maakt enkel de containers opnieuw aan waarvan de configuratie of het image veranderd is.</p>
+      <p>Updaten gebeurt automatisch via de CI/CD-pipeline hieronder: een push naar <code>main</code> wordt getest en daarna uitgerold. Manueel kan het ook, met <code>git pull</code> en <code>docker compose up -d --build</code>. Compose maakt enkel de containers opnieuw aan waarvan de configuratie of het image veranderd is.</p>
 
       <h3>Publieke bereikbaarheid</h3>
       <p class="note">Nog te bepalen: VPS met tunnel of Tailscale. Momenteel draait de setup lokaal (<code>DOMAIN=localhost</code>) met self-signed certificaten. Deze sectie vul ik aan zodra de server publiek bereikbaar is.</p>
 
-      <h3>Automatisering</h3>
-      <p class="note">Gepland: een CI/CD-pipeline waarbij een push naar <code>main</code> de nieuwe versie automatisch uitrolt op de server.</p>
+      <h3>CI/CD met GitHub Actions</h3>
+      <p>De pipeline staat in <code>.github/workflows/ci-cd.yml</code> en bestaat uit twee jobs:</p>
+      <pre class="schema">
+ git push ──▶ GitHub
+                │
+                ▼
+   ┌─────────────────────────┐   faalt ──▶ stop, niets uitgerold
+   │ test (runner van GitHub)│
+   │ · compose valideren     │
+   │ · robot-image bouwen    │
+   │ · smoketest robot-app   │
+   └───────────┬─────────────┘
+               │ geslaagd + branch main
+               ▼
+   ┌─────────────────────────┐
+   │ deploy (mijn server,    │
+   │ self-hosted runner)     │
+   │ · git reset naar commit │
+   │ · compose up --wait     │
+   │ · oude images opruimen  │
+   └─────────────────────────┘
+      </pre>
+      <ul>
+        <li><strong>test</strong> draait bij elke push en pull request op een runner van GitHub. Die job controleert of <code>docker-compose.yml</code> geldig is, bouwt het image van de robot-app en start het om te controleren dat de app antwoordt. Faalt een stap, dan wordt er niets uitgerold.</li>
+        <li><strong>deploy</strong> draait enkel na een geslaagde test op <code>main</code>, en op een <em>self-hosted runner</em> op mijn eigen server. Die runner maakt zelf een uitgaande verbinding met GitHub. Daardoor hoeft er geen SSH-poort open te staan en hoeft GitHub mijn server niet te kunnen bereiken. Dat werkt dus ook voor een server thuis achter NAT.</li>
+        <li>De deploy zet de code in de deploymap exact op de geteste commit (<code>git reset --hard &lt;sha&gt;</code>). Daarna wacht <code>docker compose up --wait</code> tot alle containers <em>healthy</em> zijn. Lukt dat niet binnen 3 minuten, dan wordt de job rood.</li>
+        <li><code>.env</code> staat enkel op de server in de deploymap en wordt door de pipeline nooit aangeraakt. Secrets komen dus nooit in GitHub terecht.</li>
+        <li>Pull requests gebruiken nooit de self-hosted runner. Zo kan code die nog niet nagekeken is niet op mijn server uitgevoerd worden.</li>
+        <li><code>concurrency</code> zorgt dat er nooit twee deploys tegelijk lopen.</li>
+      </ul>
+
+      <h3>Server eenmalig klaarzetten voor de pipeline</h3>
+      <ol>
+        <li>Docker installeren en de deploymap aanmaken:
+          <pre>sudo mkdir -p /opt/selfhost && sudo chown $USER /opt/selfhost</pre></li>
+        <li>Een <strong>deploy key</strong> aanmaken, zodat de server de private repo mag lezen:
+          <pre>ssh-keygen -t ed25519 -f ~/.ssh/selfhost_deploy -N ""
+cat ~/.ssh/selfhost_deploy.pub</pre>
+          Voeg de publieke sleutel toe in GitHub via <em>Settings → Deploy keys</em>, met enkel leesrechten. Clone daarna met die sleutel:
+          <pre>GIT_SSH_COMMAND="ssh -i ~/.ssh/selfhost_deploy" \
+  git clone git@github.com:VincentdeVoogd/selfhost.git /opt/selfhost
+cd /opt/selfhost && git config core.sshCommand "ssh -i ~/.ssh/selfhost_deploy"</pre></li>
+        <li>In <code>/opt/selfhost</code> een <code>.env</code> aanmaken, zoals in de stappen hierboven.</li>
+        <li>De <strong>self-hosted runner</strong> installeren via <em>Settings → Actions → Runners → New self-hosted runner</em> (Linux). Volg de commando's die GitHub toont, en geef bij <code>./config.sh</code> het label mee met <code>--labels selfhost</code>. Installeer de runner als service:
+          <pre>sudo ./svc.sh install && sudo ./svc.sh start</pre>
+          De gebruiker van de runner moet lid zijn van de groep <code>docker</code> en eigenaar zijn van <code>/opt/selfhost</code>.</li>
+        <li>In GitHub, bij <em>Settings → Secrets and variables → Actions → Variables</em>, de variabele <code>DEPLOY_ENABLED</code> op <code>true</code> zetten. Gebruik je een andere map dan <code>/opt/selfhost</code>, zet dan ook <code>DEPLOY_DIR</code>. Zolang <code>DEPLOY_ENABLED</code> niet bestaat, draait enkel de testjob.</li>
+      </ol>
+      <p class="note">Let op: lid zijn van de groep <code>docker</code> komt neer op root-rechten. Daarom draait de runner enkel op deze specifieke server, voor deze private repo, en nooit voor pull requests.</p>
     </section>
 
     <section id="beveiliging">

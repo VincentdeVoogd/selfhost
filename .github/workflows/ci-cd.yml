@@ -1,0 +1,73 @@
+name: CI/CD
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Nooit twee deploys tegelijk; een lopende deploy wordt niet afgebroken.
+concurrency:
+  group: ci-cd-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  # ------------------------------------------------------------------
+  # CI: draait op een runner van GitHub, bij elke push en pull request
+  # ------------------------------------------------------------------
+  test:
+    name: Testen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Compose-configuratie valideren
+        run: |
+          cp .env.example .env
+          docker compose config --quiet
+
+      - name: Robot-image bouwen
+        run: docker build -t robot-test ./robot
+
+      - name: Smoketest robot-app
+        run: |
+          docker run -d --name robot-test -p 5000:5000 robot-test
+          for i in $(seq 1 30); do
+            if curl -fsS http://localhost:5000/ > /dev/null; then
+              echo "Robot-app antwoordt"; exit 0
+            fi
+            sleep 1
+          done
+          echo "Robot-app start niet:"; docker logs robot-test; exit 1
+
+  # ------------------------------------------------------------------
+  # CD: draait op mijn eigen server (self-hosted runner), enkel na een
+  # geslaagde test op main en als DEPLOY_ENABLED=true staat.
+  # ------------------------------------------------------------------
+  deploy:
+    name: Uitrollen
+    needs: test
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: [self-hosted, selfhost]
+    environment: production
+    defaults:
+      run:
+        working-directory: ${{ vars.DEPLOY_DIR || '/opt/selfhost' }}
+    steps:
+      - name: Code bijwerken naar de geteste commit
+        run: |
+          git fetch --quiet origin main
+          git reset --hard ${{ github.sha }}
+
+      - name: Containers bijwerken en wachten tot ze healthy zijn
+        run: docker compose up -d --build --remove-orphans --wait --wait-timeout 180
+
+      - name: Status
+        if: always()
+        run: docker compose ps
+
+      - name: Oude images opruimen
+        run: docker image prune -f
