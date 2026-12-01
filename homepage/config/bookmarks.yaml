@@ -1,0 +1,17 @@
+- Project:
+    - GitHub-repo:
+        - icon: github.png
+          href: https://github.com/VincentdeVoogd/selfhost
+    - CI/CD-pipeline:
+        - icon: mdi-rocket-launch-outline
+          href: https://github.com/VincentdeVoogd/selfhost/actions
+- Documentatie:
+    - Traefik:
+        - icon: traefik.png
+          href: https://doc.traefik.io/traefik/
+    - Mealie:
+        - icon: mealie.png
+          href: https://docs.mealie.io/
+    - Homepage:
+        - icon: homepage.png
+          href: https://gethomepage.dev/

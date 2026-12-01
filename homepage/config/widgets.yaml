@@ -1,0 +1,15 @@
+# Widgets bovenaan het dashboard
+- resources:
+    label: Server
+    cpu: true
+    memory: true
+    disk: /
+- datetime:
+    locale: nl-BE
+    text_size: xl
+    format:
+      dateStyle: full
+      timeStyle: short
+- search:
+    provider: duckduckgo
+    target: _blank

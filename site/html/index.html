@@ -31,13 +31,19 @@
  │ HTTP → HTTPS redirect    │  security headers
  └────────────┬─────────────┘
               │ netwerk: proxy
-      ┌───────┴────────┬──────────────┬──────────────┐
-      ▼                ▼              ▼              ▼
-  info.            robot.        traefik.      recepten.
-  (deze pagina)    (Flask-app)   (dashboard)   (Mealie)
-                                                     │ netwerk: mealie-internal
-                                                     ▼   (internal, niet publiek)
-                                                 PostgreSQL
+      ┌──────┬────────┼─────────┬──────────┬──────────┐
+      ▼      ▼        ▼         ▼          ▼          ▼
+   home.   info.   robot.   recepten.   status.   traefik.
+ (Homepage)(deze  (Flask-   (Mealie)   (Uptime   (dashboard)
+      │    pagina)  app)        │        Kuma)
+      │                         │ netwerk: mealie-internal (internal)
+      │                         ▼
+      │                     PostgreSQL
+      │ netwerk: socket (internal)
+      ▼
+ socket-proxy ──▶ Docker-socket (enkel lezen)
+   ▲
+   └── ook Traefik ontdekt containers via de socket-proxy
       </pre>
       <table>
         <thead>
@@ -48,6 +54,9 @@
           <tr><td>info.</td><td>nginx (deze pagina)</td><td class="ok">online</td></tr>
           <tr><td>robot.</td><td>Robot-programmeertool (eigen applicatie)</td><td class="ok">online</td></tr>
           <tr><td>recepten.</td><td>Mealie + PostgreSQL</td><td class="ok">online</td></tr>
+          <tr><td>home.</td><td>Homepage (dashboard)</td><td class="ok">online</td></tr>
+          <tr><td>status.</td><td>Uptime Kuma (monitoring)</td><td class="ok">online</td></tr>
+          <tr><td>—</td><td>Socket-proxy (intern)</td><td class="ok">online</td></tr>
           <tr><td>auth.</td><td>Authelia (single sign-on)</td><td class="todo">gepland</td></tr>
           <tr><td>—</td><td>Backups</td><td class="todo">gepland</td></tr>
         </tbody>
@@ -72,7 +81,7 @@
           <li><strong>TLS-challenge</strong> voor Let's Encrypt. Standaard gebruik ik de staging-server, om tijdens het testen niet tegen rate limits aan te lopen. In productie zet je <code>ACME_CA_SERVER</code> in <code>.env</code> op de productieserver.</li>
           <li><strong><code>traefik/dynamic/middlewares.yml</code></strong> (file provider) bevat de security headers (HSTS, nosniff, frameDeny, referrer-policy) en verplicht minimaal TLS 1.2.</li>
           <li>Het <strong>dashboard</strong> staat op <code>traefik.</code> en is voorlopig afgeschermd met basic auth. De gebruiker en de bcrypt-hash komen uit <code>.env</code>. Later vervang ik dat door Authelia.</li>
-          <li>De Docker-socket is <strong>read-only</strong> gemount, zodat Traefik containers kan zien maar niet kan aanpassen. Certificaten staan in het volume <code>traefik-certs</code>, zodat ze een herstart overleven.</li>
+          <li>Traefik heeft <strong>geen rechtstreekse toegang tot de Docker-socket</strong>. Het ontdekt containers via de <code>socket-proxy</code> (<code>--providers.docker.endpoint</code>), die enkel lezende API-calls doorlaat. Certificaten staan in het volume <code>traefik-certs</code>, zodat ze een herstart overleven.</li>
         </ul>
       </article>
 
@@ -125,6 +134,52 @@
           <li>De volumes <code>mealie-data</code> (afbeeldingen en geheime sleutels) en <code>mealie-db</code> (database) moeten allebei in de backup.</li>
         </ul>
       </article>
+
+      <article>
+        <h3>Homepage (dashboard)</h3>
+        <h4>Algemeen doel</h4>
+        <p>Homepage is een startpagina voor al mijn diensten. Elke dienst krijgt een tegel met een link, de status van zijn container en waar mogelijk live gegevens, zoals het aantal recepten in Mealie of hoeveel monitors in Uptime Kuma online zijn. Bovenaan staan het CPU-, RAM- en schijfgebruik van de server.</p>
+        <h4>Motivatie</h4>
+        <p>Met zes webdiensten op aparte subdomeinen wil ik niet elke URL moeten onthouden. Ik stel <code>home.</code> in als startpagina van mijn browser. Zo zie ik in één oogopslag of alles draait en zit alles één klik verder. Ik koos Homepage boven Homarr en Dashy omdat de volledige configuratie in YAML-bestanden zit die ik in Git kan bewaren. Homarr en Dashy bewaren hun instellingen grotendeels via de webinterface.</p>
+        <h4>Technische opmerkingen</h4>
+        <ul>
+          <li>De configuratie staat in <code>homepage/config/</code> en wordt <strong>read-only</strong> gemount. Logs gaan daarom naar stdout (<code>LOG_TARGETS=stdout</code>) in plaats van naar een bestand.</li>
+          <li>Het domein en de Mealie-sleutel staan niet in de YAML, maar komen uit <code>.env</code> via <code>HOMEPAGE_VAR_DOMAIN</code> en <code>HOMEPAGE_VAR_MEALIE_KEY</code>.</li>
+          <li><code>HOMEPAGE_ALLOWED_HOSTS</code> staat op <code>home.${DOMAIN}</code>, zodat Homepage enkel antwoordt op zijn eigen hostname.</li>
+          <li>De widgets praten intern met de diensten, via <code>http://mealie:9000</code> en <code>http://uptime-kuma:3001</code>, en dus niet via het internet.</li>
+          <li>Containerstatus via de socket-proxy op het interne netwerk <code>socket</code>, nooit rechtstreeks via de Docker-socket.</li>
+        </ul>
+      </article>
+
+      <article>
+        <h3>Uptime Kuma (monitoring)</h3>
+        <h4>Algemeen doel</h4>
+        <p>Uptime Kuma controleert op vaste tijdstippen of mijn diensten bereikbaar zijn en houdt de geschiedenis bij. Het toont een publieke statuspagina en kan een melding sturen als iets uitvalt.</p>
+        <h4>Motivatie</h4>
+        <p>Mijn server is een laptop thuis, met een tunnel via een VPS. Er kan dus van alles misgaan: stroom, internet, de tunnel of een container. Zonder monitoring merk ik dat pas als ik zelf iets probeer te openen. Uptime Kuma is eenvoudig, draait als één container en heeft een duidelijke statuspagina. Prometheus en Grafana kunnen veel meer, maar zijn zwaar en ingewikkeld voor een handvol diensten.</p>
+        <h4>Technische opmerkingen</h4>
+        <ul>
+          <li>Ik gebruik de <code>-slim</code>-variant van het image. Die bevat geen ingebouwde MariaDB of Chromium, wat ik niet nodig heb met de standaard SQLite-database. Het image is daardoor een stuk kleiner.</li>
+          <li>De data (monitors, geschiedenis, account) staat in het volume <code>uptime-kuma-data</code> en moet mee in de backup.</li>
+          <li>Uptime Kuma zit op het <code>proxy</code>-netwerk. Zo kan het de diensten zowel intern (bv. <code>http://mealie:9000</code>) als via hun publieke URL controleren. Die tweede controle test ook Traefik, de certificaten en de tunnel.</li>
+          <li>De statuspagina heeft de slug <code>selfhost</code>. De widget op Homepage leest die uit.</li>
+          <li>Na de eerste start maak je meteen het beheerdersaccount aan. Tot dan kan iedereen die de pagina opent dat account aanmaken.</li>
+        </ul>
+      </article>
+
+      <article>
+        <h3>Socket-proxy</h3>
+        <h4>Algemeen doel</h4>
+        <p>Een kleine HAProxy-container die tussen de Docker-socket en de containers zit die informatie over Docker nodig hebben. Hij laat enkel de API-calls door die expliciet toegelaten zijn.</p>
+        <h4>Motivatie</h4>
+        <p>Toegang tot <code>/var/run/docker.sock</code> staat gelijk aan root-rechten op de server, ook als je hem read-only mount. Met de socket over de API kan je immers nieuwe containers starten. Traefik en Homepage hoeven enkel te kunnen <em>lezen</em> welke containers er draaien. Als een van die twee gehackt wordt, kan de aanvaller via de proxy niets starten of stoppen.</p>
+        <h4>Technische opmerkingen</h4>
+        <ul>
+          <li><code>CONTAINERS=1</code> en <code>INFO=1</code> laten het oplijsten en inspecteren van containers toe. <code>POST=0</code> blokkeert alles wat iets wijzigt.</li>
+          <li>De proxy zit enkel op het netwerk <code>socket</code>. Dat is <code>internal: true</code>, en alleen Traefik en Homepage zitten erop.</li>
+          <li>Het is de <strong>enige</strong> container in de stack waarin de Docker-socket gemount is.</li>
+        </ul>
+      </article>
     </section>
 
     <section id="deployment">
@@ -158,7 +213,14 @@ cd selfhost</pre></li>
           <pre>docker compose up -d --build</pre>
           Compose bouwt het image van de robot-app, haalt de andere (vastgepinde) images op, maakt de netwerken en volumes aan en start de containers in de juiste volgorde.</li>
         <li>Controleren met <code>docker compose ps</code>. Alle containers moeten <em>healthy</em> zijn.</li>
-        <li>De diensten zijn bereikbaar op <code>https://info.&lt;DOMAIN&gt;</code>, <code>robot.</code>, <code>recepten.</code> en <code>traefik.</code>. Bij Mealie log je de eerste keer in met de standaardlogin en wijzig je die meteen.</li>
+        <li>De diensten zijn bereikbaar op <code>https://home.&lt;DOMAIN&gt;</code> (het dashboard met links naar alles), <code>info.</code>, <code>robot.</code>, <code>recepten.</code>, <code>status.</code> en <code>traefik.</code>.</li>
+        <li>Eerste configuratie:
+          <ul>
+            <li><strong>Mealie:</strong> log in met de standaardlogin en wijzig die meteen. Maak een API-token aan, zet het als <code>MEALIE_API_KEY</code> in <code>.env</code> en voer <code>docker compose --profile seed run --rm mealie-seed</code> uit voor de recepten.</li>
+            <li><strong>Uptime Kuma:</strong> maak meteen het beheerdersaccount aan. Voeg daarna een HTTP-monitor toe per dienst en een statuspagina met de slug <code>selfhost</code>.</li>
+            <li>Voer opnieuw <code>docker compose up -d</code> uit, zodat Homepage het Mealie-token oppikt.</li>
+          </ul>
+        </li>
       </ol>
 
       <h3>Updaten</h3>
@@ -223,6 +285,7 @@ cd /opt/selfhost && git config core.sshCommand "ssh -i ~/.ssh/selfhost_deploy"</
       <ul>
         <li>Enkel poort 80 en 443 staan open, en 80 stuurt door naar HTTPS.</li>
         <li>Containers worden pas publiek met <code>traefik.enable=true</code>. Interne diensten zitten op een eigen intern netwerk.</li>
+        <li>Geen enkele publieke dienst heeft de Docker-socket. Enkel de socket-proxy heeft er toegang toe, en die laat alleen lezende calls door.</li>
         <li>Secrets staan in <code>.env</code>, niet in Git.</li>
         <li>Containers draaien zonder extra rechten (<code>cap_drop: ALL</code> en <code>no-new-privileges</code> waar mogelijk), als non-root en waar mogelijk met een read-only bestandssysteem.</li>
         <li>Alle image-versies zijn vastgepind, dus een update gebeurt bewust en niet per ongeluk.</li>

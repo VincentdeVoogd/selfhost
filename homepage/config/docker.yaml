@@ -1,0 +1,4 @@
+# Containerstatus via de socket-proxy (enkel leesrechten), niet via de echte Docker-socket.
+docker:
+  host: socket-proxy
+  port: 2375

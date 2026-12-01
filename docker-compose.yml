@@ -6,6 +6,7 @@ services:
     command:
       # Providers: enkel containers met traefik.enable=true worden gepubliceerd
       - --providers.docker=true
+      - --providers.docker.endpoint=tcp://socket-proxy:2375
       - --providers.docker.exposedbydefault=false
       - --providers.docker.network=proxy
       - --providers.file.directory=/etc/traefik/dynamic
@@ -31,11 +32,13 @@ services:
       - "80:80"
       - "443:443"
     volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
       - ./traefik/dynamic:/etc/traefik/dynamic:ro
       - traefik-certs:/letsencrypt
+    depends_on:
+      - socket-proxy
     networks:
       - proxy
+      - socket   # om containers te ontdekken via de socket-proxy
     security_opt:
       - no-new-privileges:true
     healthcheck:
@@ -152,6 +155,63 @@ services:
       timeout: 5s
       retries: 5
 
+  # Enige container met toegang tot de Docker-socket. Laat enkel lezende
+  # API-calls door (geen POST), zodat Traefik en Homepage niets kunnen wijzigen.
+  socket-proxy:
+    image: tecnativa/docker-socket-proxy:v0.5.0
+    container_name: socket-proxy
+    restart: unless-stopped
+    environment:
+      CONTAINERS: 1   # containers oplijsten/inspecteren (Traefik + Homepage)
+      INFO: 1         # systeeminfo
+      POST: 0         # niets aanmaken, starten of stoppen
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    networks:
+      - socket
+    security_opt:
+      - no-new-privileges:true
+
+  uptime-kuma:
+    image: louislam/uptime-kuma:2.5.11-slim
+    container_name: uptime-kuma
+    restart: unless-stopped
+    volumes:
+      - uptime-kuma-data:/app/data
+    networks:
+      - proxy   # bereikbaar via Traefik en kan de andere diensten controleren
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.status.rule=Host(`status.${DOMAIN}`)
+      - traefik.http.routers.status.entrypoints=websecure
+      - traefik.http.services.status.loadbalancer.server.port=3001
+
+  homepage:
+    image: ghcr.io/gethomepage/homepage:v1.13
+    container_name: homepage
+    restart: unless-stopped
+    depends_on:
+      - socket-proxy
+    environment:
+      HOMEPAGE_ALLOWED_HOSTS: home.${DOMAIN}
+      HOMEPAGE_VAR_DOMAIN: ${DOMAIN}
+      HOMEPAGE_VAR_MEALIE_KEY: ${MEALIE_API_KEY:-}
+      LOG_TARGETS: stdout   # config is read-only, dus niet naar bestand loggen
+    volumes:
+      - ./homepage/config:/app/config:ro
+    networks:
+      - proxy    # Traefik + widgets van Mealie en Uptime Kuma
+      - socket   # containerstatus via de socket-proxy
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.home.rule=Host(`home.${DOMAIN}`)
+      - traefik.http.routers.home.entrypoints=websecure
+      - traefik.http.services.home.loadbalancer.server.port=3000
+
   # Eenmalige container die de recepten uit mealie-seed/ in Mealie zet.
   # Start enkel met: docker compose --profile seed run --rm mealie-seed
   mealie-seed:
@@ -179,8 +239,11 @@ networks:
     name: proxy
   mealie-internal:
     internal: true  # geen verbinding met de buitenwereld
+  socket:
+    internal: true  # enkel socket-proxy, Traefik en Homepage
 
 volumes:
   traefik-certs:
   mealie-data:
   mealie-db:
+  uptime-kuma-data:

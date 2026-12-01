@@ -1,0 +1,17 @@
+# Algemene instellingen van het dashboard (https://gethomepage.dev/configs/settings/)
+title: Vincent's selfhost
+language: nl
+theme: dark
+color: slate
+headerStyle: clean
+hideVersion: true
+layout:
+  Mijn diensten:
+    style: row
+    columns: 2
+  Project:
+    style: row
+    columns: 2
+  Beheer:
+    style: row
+    columns: 3
