@@ -7,8 +7,12 @@ zo vaak draaien als je wil.
 import json
 import os
 import sys
+import re
 import time
+import unicodedata
 import urllib.error
+import uuid
+from pathlib import Path
 import urllib.request
 
 from recepten import RECEPTEN, to_jsonld
@@ -34,6 +38,42 @@ def api(pad, data=None):
         return json.load(resp)
 
 
+AFBEELDINGEN = Path(__file__).parent / "afbeeldingen"
+
+
+def bestandsnaam(naam):
+    """'Chili con carne' -> 'chili-con-carne' (zelfde regel als de afbeeldingen)."""
+    s = unicodedata.normalize("NFKD", naam).encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "-", s).strip("-")
+
+
+def zoek_afbeelding(naam):
+    for ext in ("jpg", "jpeg", "png", "webp"):
+        pad = AFBEELDINGEN / f"{bestandsnaam(naam)}.{ext}"
+        if pad.exists():
+            return pad
+    return None
+
+
+def upload_afbeelding(slug, pad):
+    """PUT /api/recipes/{slug}/image als multipart/form-data."""
+    grens = uuid.uuid4().hex
+    ext = pad.suffix.lstrip(".")
+    body = (
+        f"--{grens}\r\nContent-Disposition: form-data; name=\"extension\"\r\n\r\n{ext}\r\n"
+        f"--{grens}\r\nContent-Disposition: form-data; name=\"image\"; filename=\"{pad.name}\"\r\n"
+        f"Content-Type: application/octet-stream\r\n\r\n"
+    ).encode() + pad.read_bytes() + f"\r\n--{grens}--\r\n".encode()
+    req = urllib.request.Request(
+        f"{URL}/api/recipes/{slug}/image",
+        data=body,
+        headers={"Authorization": f"Bearer {TOKEN}",
+                 "Content-Type": f"multipart/form-data; boundary={grens}"},
+        method="PUT",
+    )
+    urllib.request.urlopen(req, timeout=60).read()
+
+
 # Wachten tot Mealie klaar is met opstarten
 for poging in range(60):
     try:
@@ -44,7 +84,11 @@ for poging in range(60):
 else:
     sys.exit("Mealie antwoordt niet na 2 minuten.")
 
-bestaand = {r["name"] for r in api("/api/recipes?page=1&perPage=1000")["items"]}
+def lijst():
+    return {r["name"]: r for r in api("/api/recipes?page=1&perPage=1000")["items"]}
+
+
+bestaand = lijst()
 nieuw = 0
 for r in RECEPTEN:
     if r["name"] in bestaand:
@@ -57,4 +101,18 @@ for r in RECEPTEN:
     except urllib.error.HTTPError as e:
         print(f"FOUT {r['name']}: {e.code} {e.read().decode()[:200]}")
 
-print(f"Klaar: {nieuw} nieuw, {len(RECEPTEN) - nieuw} stonden er al.")
+# Afbeeldingen: enkel voor recepten die in Mealie nog geen afbeelding hebben,
+# zodat een foto die je zelf in Mealie uploadde nooit overschreven wordt.
+fotos = 0
+for naam, recept in lijst().items():
+    pad = zoek_afbeelding(naam)
+    if pad is None or recept.get("image"):
+        continue
+    try:
+        upload_afbeelding(recept["slug"], pad)
+        print(f"FOTO {naam}")
+        fotos += 1
+    except urllib.error.HTTPError as e:
+        print(f"FOUT foto {naam}: {e.code} {e.read().decode()[:200]}")
+
+print(f"Klaar: {nieuw} nieuwe recepten, {fotos} afbeeldingen toegevoegd.")
