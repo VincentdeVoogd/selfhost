@@ -65,6 +65,9 @@ jobs:
       - name: Containers bijwerken en wachten tot ze healthy zijn
         run: docker compose up -d --build --remove-orphans --wait --wait-timeout 180
 
+      - name: Recepten in Mealie zetten (slaat bestaande over)
+        run: docker compose --profile seed run --rm mealie-seed
+
       - name: Status
         if: always()
         run: docker compose ps

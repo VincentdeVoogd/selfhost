@@ -152,6 +152,27 @@ services:
       timeout: 5s
       retries: 5
 
+  # Eenmalige container die de recepten uit mealie-seed/ in Mealie zet.
+  # Start enkel met: docker compose --profile seed run --rm mealie-seed
+  mealie-seed:
+    image: python:3.14-alpine
+    profiles: ["seed"]
+    depends_on:
+      - mealie
+    working_dir: /seed
+    command: ["python", "-I", "seed.py"]
+    environment:
+      MEALIE_API_KEY: ${MEALIE_API_KEY:-}
+    volumes:
+      - ./mealie-seed:/seed:ro
+    networks:
+      - mealie-internal
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
 networks:
   proxy:
     name: proxy
