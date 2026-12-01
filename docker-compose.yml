@@ -160,9 +160,10 @@ services:
     depends_on:
       - mealie
     working_dir: /seed
-    command: ["python", "-I", "seed.py"]
+    command: ["python", "seed.py"]
     environment:
       MEALIE_API_KEY: ${MEALIE_API_KEY:-}
+      PYTHONDONTWRITEBYTECODE: "1"  # bestandssysteem is read-only
     volumes:
       - ./mealie-seed:/seed:ro
     networks:
