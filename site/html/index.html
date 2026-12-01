@@ -163,6 +163,18 @@
           <li>De data (monitors, geschiedenis, account) staat in het volume <code>uptime-kuma-data</code> en moet mee in de backup.</li>
           <li>Uptime Kuma zit op het <code>proxy</code>-netwerk. Zo kan het de diensten zowel intern (bv. <code>http://mealie:9000</code>) als via hun publieke URL controleren. Die tweede controle test ook Traefik, de certificaten en de tunnel.</li>
           <li>De statuspagina heeft de slug <code>selfhost</code>. De widget op Homepage leest die uit.</li>
+          <li><strong>Ingestelde monitors</strong> (type HTTP(s), interval 60 s, 2 retries). Intern altijd met <code>http://</code>, want TLS gebeurt pas in Traefik:
+            <table>
+              <thead><tr><th>Monitor</th><th>URL</th></tr></thead>
+              <tbody>
+                <tr><td>Recepten</td><td><code>http://mealie:9000</code></td></tr>
+                <tr><td>Robot-tool</td><td><code>http://robot-app:5000</code></td></tr>
+                <tr><td>Infopagina</td><td><code>http://info:8080</code></td></tr>
+                <tr><td>Traefik</td><td><code>http://traefik:8080/ping</code></td></tr>
+                <tr><td>Homepage</td><td><code>http://homepage:3000</code></td></tr>
+              </tbody>
+            </table>
+            De Mealie-database wordt niet rechtstreeks gemonitord. Ze zit op een intern netwerk waar Uptime Kuma niet bij kan, en als ze uitvalt, gaat de monitor van Mealie op rood. Zodra de server publiek bereikbaar is, komen er ook monitors bij voor de publieke URL's. Die testen meteen de tunnel, Traefik en de certificaten.</li>
           <li>Na de eerste start maak je meteen het beheerdersaccount aan. Tot dan kan iedereen die de pagina opent dat account aanmaken.</li>
         </ul>
       </article>
