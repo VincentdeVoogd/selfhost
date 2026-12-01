@@ -195,7 +195,7 @@ services:
     depends_on:
       - socket-proxy
     environment:
-      HOMEPAGE_ALLOWED_HOSTS: home.${DOMAIN}
+      HOMEPAGE_ALLOWED_HOSTS: home.${DOMAIN},homepage:3000  # tweede = monitor van Uptime Kuma
       HOMEPAGE_VAR_DOMAIN: ${DOMAIN}
       HOMEPAGE_VAR_MEALIE_KEY: ${MEALIE_API_KEY:-}
       LOG_TARGETS: stdout   # config is read-only, dus niet naar bestand loggen

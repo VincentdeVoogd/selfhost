@@ -145,7 +145,7 @@
         <ul>
           <li>De configuratie staat in <code>homepage/config/</code> en wordt <strong>read-only</strong> gemount. Logs gaan daarom naar stdout (<code>LOG_TARGETS=stdout</code>) in plaats van naar een bestand.</li>
           <li>Het domein en de Mealie-sleutel staan niet in de YAML, maar komen uit <code>.env</code> via <code>HOMEPAGE_VAR_DOMAIN</code> en <code>HOMEPAGE_VAR_MEALIE_KEY</code>.</li>
-          <li><code>HOMEPAGE_ALLOWED_HOSTS</code> staat op <code>home.${DOMAIN}</code>, zodat Homepage enkel antwoordt op zijn eigen hostname.</li>
+          <li><code>HOMEPAGE_ALLOWED_HOSTS</code> staat op <code>home.${DOMAIN}</code> en <code>homepage:3000</code>. Homepage antwoordt dus enkel op zijn eigen hostname en op de interne naam die Uptime Kuma gebruikt.</li>
           <li>De widgets praten intern met de diensten, via <code>http://mealie:9000</code> en <code>http://uptime-kuma:3001</code>, en dus niet via het internet.</li>
           <li>Containerstatus via de socket-proxy op het interne netwerk <code>socket</code>, nooit rechtstreeks via de Docker-socket.</li>
         </ul>
