@@ -266,7 +266,30 @@ cp traefik/dynamic/tls-lokaal.yml.example traefik/dynamic/tls-lokaal.yml</pre>
       <p>Updaten gebeurt automatisch via de CI/CD-pipeline hieronder: een push naar <code>main</code> wordt getest en daarna uitgerold. Manueel kan het ook, met <code>git pull</code> en <code>docker compose up -d --build</code>. Compose maakt enkel de containers opnieuw aan waarvan de configuratie of het image veranderd is.</p>
 
       <h3>Publieke bereikbaarheid</h3>
-      <p class="note">Nog te bepalen: VPS met tunnel of Tailscale. Momenteel draait de setup lokaal (<code>DOMAIN=localtest.me</code>) met self-signed certificaten. Deze sectie vul ik aan zodra de server publiek bereikbaar is.</p>
+      <p>Alle containers draaien op een laptop thuis. Die is publiek bereikbaar via een kleine VPS bij Azure (Ubuntu 24.04, B2ats v2, betaald met het krediet van Azure for Students) en een WireGuard-tunnel.</p>
+      <pre class="schema">
+ Bezoeker
+    │ https://*.&lt;DOMAIN&gt;   (DNS: A-record → 68.210.96.43)
+    ▼
+ ┌──────────────────────────────┐
+ │ VPS (Azure)                  │  poort 80/443 open, 51820/udp voor WireGuard
+ │ HAProxy (TCP, send-proxy-v2) │  TLS wordt NIET geopend
+ └──────────────┬───────────────┘
+                │ WireGuard-tunnel 10.8.0.1 ⇄ 10.8.0.2
+                │ (opgezet vanaf de laptop, geen open poort thuis)
+                ▼
+ ┌──────────────────────────────┐
+ │ Laptop thuis                 │
+ │ Traefik → alle containers    │  Let's Encrypt-certificaten, Authelia
+ └──────────────────────────────┘
+      </pre>
+      <ul>
+        <li><strong>Waarom een tunnel?</strong> Thuis hoeft er geen poort open in de router, en mijn thuis-IP blijft verborgen. De laptop maakt zelf een uitgaande verbinding naar de VPS (<code>PersistentKeepalive = 25</code>), dus het werkt ook achter NAT.</li>
+        <li><strong>HAProxy in TCP-modus</strong> (<code>vps/haproxy.cfg</code>) stuurt 80 en 443 ongeopend door. TLS eindigt pas bij Traefik op de laptop, dus de VPS kan het verkeer niet lezen. Wordt de VPS gehackt, dan zijn mijn data en wachtwoorden niet meteen blootgesteld.</li>
+        <li><strong>PROXY protocol</strong> (<code>send-proxy-v2</code>): HAProxy geeft het echte IP-adres van de bezoeker mee. Traefik vertrouwt die informatie enkel van het tunnel-IP van de VPS (<code>proxyprotocol.trustedips=10.8.0.1</code>). Zonder dat ziet Traefik voor elke bezoeker het IP van de VPS. Dan zouden logs nutteloos zijn, en zou de bescherming tegen brute force van Authelia iedereen tegelijk blokkeren.</li>
+        <li><strong>Sleutels</strong>: de configuratie van WireGuard (<code>vps/wg0.conf</code>, <code>laptop/wg0.conf</code>) staat in Git, maar zonder private sleutels. Die staan enkel op de machines zelf (<code>/etc/wireguard/*.key</code>) en worden geladen via <code>PostUp</code>.</li>
+        <li><strong>Firewall</strong>: in de Network Security Group van Azure staan enkel 22/tcp (SSH, enkel met sleutel), 80/tcp, 443/tcp en 51820/udp open.</li>
+      </ul>
 
       <h3>CI/CD met GitHub Actions</h3>
       <p>De pipeline staat in <code>.github/workflows/ci-cd.yml</code> en bestaat uit twee jobs:</p>

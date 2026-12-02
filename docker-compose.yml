@@ -13,9 +13,13 @@ services:
       - --providers.file.watch=true
       # Entrypoints: 80 stuurt alles door naar 443
       - --entrypoints.web.address=:80
+      # Echte IP van de bezoeker uit het PROXY protocol van HAProxy op de VPS
+      # (enkel vertrouwd vanaf het tunnel-IP van de VPS).
+      - --entrypoints.web.proxyprotocol.trustedips=${PROXY_TRUSTED_IPS:-10.8.0.1}
       - --entrypoints.web.http.redirections.entrypoint.to=websecure
       - --entrypoints.web.http.redirections.entrypoint.scheme=https
       - --entrypoints.websecure.address=:443
+      - --entrypoints.websecure.proxyprotocol.trustedips=${PROXY_TRUSTED_IPS:-10.8.0.1}
       - --entrypoints.websecure.http.tls.certresolver=letsencrypt
       - --entrypoints.websecure.http.middlewares=security-headers@file
       # Let's Encrypt (standaard staging, zie .env.example)
