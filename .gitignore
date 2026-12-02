@@ -16,3 +16,8 @@ Thumbs.db
 
 # Authelia: secrets en gebruikers (met wachtwoord-hashes)
 authelia/secrets/
+
+# Lokale mkcert-certificaten (enkel voor testen)
+traefik/certs/*
+!traefik/certs/.gitkeep
+traefik/dynamic/tls-lokaal.yml

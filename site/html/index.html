@@ -242,6 +242,11 @@ cd selfhost</pre></li>
         <li>Secrets en de eerste gebruiker voor Authelia aanmaken. Het script vraagt een gebruikersnaam, naam, e-mailadres en wachtwoord, en zet alles in <code>authelia/secrets/</code>, dat niet in Git staat:
           <pre>./authelia/maak-secrets.sh            # Linux
 powershell -ExecutionPolicy Bypass -File authelia\maak-secrets.ps1   # Windows</pre></li>
+        <li><em>Enkel lokaal testen:</em> browsers vertrouwen de self-signed certificaten van Traefik niet, en dan werkt de login van Authelia niet. Daarom maak je met <a href="https://github.com/FiloSottile/mkcert">mkcert</a> een lokaal vertrouwd certificaat:
+          <pre>mkcert -install
+mkcert -cert-file traefik/certs/lokaal.pem -key-file traefik/certs/lokaal-key.pem "*.localtest.me" localtest.me
+cp traefik/dynamic/tls-lokaal.yml.example traefik/dynamic/tls-lokaal.yml</pre>
+          Certificaten en <code>tls-lokaal.yml</code> staan niet in Git. Op de server is deze stap niet nodig, want daar regelt Let's Encrypt de certificaten.</li>
         <li>Alles starten:
           <pre>docker compose up -d --build</pre>
           Compose bouwt het image van de robot-app, haalt de andere (vastgepinde) images op, maakt de netwerken en volumes aan en start de containers in de juiste volgorde.</li>

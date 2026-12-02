@@ -1,0 +1,13 @@
+# ENKEL VOOR LOKAAL TESTEN met mkcert (niet nodig op de server, daar regelt Let's Encrypt het).
+# Kopieer naar tls-lokaal.yml (staat in .gitignore) nadat je de certificaten hebt aangemaakt:
+#   mkcert -install
+#   mkcert -cert-file traefik/certs/lokaal.pem -key-file traefik/certs/lokaal-key.pem "*.localtest.me" localtest.me
+tls:
+  certificates:
+    - certFile: /certs/lokaal.pem
+      keyFile: /certs/lokaal-key.pem
+  stores:
+    default:
+      defaultCertificate:
+        certFile: /certs/lokaal.pem
+        keyFile: /certs/lokaal-key.pem
