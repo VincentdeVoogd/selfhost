@@ -1,0 +1,11 @@
+# Voorbeeld. Het echte bestand staat in authelia/secrets/users_database.yml (niet in Git)
+# en wordt aangemaakt door maak-secrets.ps1 / maak-secrets.sh.
+# Hash genereren: docker run --rm authelia/authelia:4.39.28 authelia crypto hash generate argon2 --password 'WACHTWOORD'
+users:
+  vincent:
+    disabled: false
+    displayname: 'Vincent de Voogd'
+    password: '$argon2id$v=19$m=65536,t=3,p=4$VERVANG$MIJ'
+    email: 'vincent@example.com'
+    groups:
+      - admins

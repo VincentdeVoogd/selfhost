@@ -51,9 +51,7 @@ services:
       - traefik.http.routers.dashboard.rule=Host(`traefik.${DOMAIN}`)
       - traefik.http.routers.dashboard.entrypoints=websecure
       - traefik.http.routers.dashboard.service=api@internal
-      # Tijdelijk basic auth, wordt later vervangen door Authelia
-      - traefik.http.routers.dashboard.middlewares=dashboard-auth
-      - traefik.http.middlewares.dashboard-auth.basicauth.users=${TRAEFIK_DASHBOARD_USERS}
+      - traefik.http.routers.dashboard.middlewares=authelia@file   # login via Authelia (groep admins)
 
   robot-app:
     build: ./robot
@@ -76,6 +74,7 @@ services:
       - traefik.enable=true
       - traefik.http.routers.robot.rule=Host(`robot.${DOMAIN}`)
       - traefik.http.routers.robot.entrypoints=websecure
+      - traefik.http.routers.robot.middlewares=authelia@file
       - traefik.http.services.robot.loadbalancer.server.port=5000
 
   info:
@@ -133,6 +132,7 @@ services:
       - traefik.enable=true
       - traefik.http.routers.mealie.rule=Host(`recepten.${DOMAIN}`)
       - traefik.http.routers.mealie.entrypoints=websecure
+      - traefik.http.routers.mealie.middlewares=authelia@file
       - traefik.http.services.mealie.loadbalancer.server.port=9000
 
   mealie-db:
@@ -186,6 +186,7 @@ services:
       - traefik.enable=true
       - traefik.http.routers.status.rule=Host(`status.${DOMAIN}`)
       - traefik.http.routers.status.entrypoints=websecure
+      - traefik.http.routers.status.middlewares=authelia@file
       - traefik.http.services.status.loadbalancer.server.port=3001
 
   homepage:
@@ -210,7 +211,35 @@ services:
       - traefik.enable=true
       - traefik.http.routers.home.rule=Host(`home.${DOMAIN}`)
       - traefik.http.routers.home.entrypoints=websecure
+      - traefik.http.routers.home.middlewares=authelia@file
       - traefik.http.services.home.loadbalancer.server.port=3000
+
+  # Single sign-on: Traefik vraagt via forwardAuth aan Authelia of je ingelogd bent.
+  authelia:
+    image: authelia/authelia:4.39.28
+    container_name: authelia
+    restart: unless-stopped
+    environment:
+      TZ: Europe/Brussels
+      DOMAIN: ${DOMAIN}
+      X_AUTHELIA_CONFIG: /config/configuration.yml
+      X_AUTHELIA_CONFIG_FILTERS: template   # {{ env "DOMAIN" }} in de config invullen
+      AUTHELIA_SESSION_SECRET_FILE: /secrets/session_secret
+      AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE: /secrets/storage_encryption_key
+      AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE: /secrets/jwt_secret
+    volumes:
+      - ./authelia/configuration.yml:/config/configuration.yml:ro
+      - ./authelia/secrets:/secrets:ro   # aangemaakt met authelia/maak-secrets.ps1, niet in Git
+      - authelia-data:/data              # sessies/2FA (SQLite) + meldingen
+    networks:
+      - proxy
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.auth.rule=Host(`auth.${DOMAIN}`)
+      - traefik.http.routers.auth.entrypoints=websecure
+      - traefik.http.services.auth.loadbalancer.server.port=9091
 
   # Eenmalige container die de recepten uit mealie-seed/ in Mealie zet.
   # Start enkel met: docker compose --profile seed run --rm mealie-seed
@@ -247,3 +276,4 @@ volumes:
   mealie-data:
   mealie-db:
   uptime-kuma-data:
+  authelia-data:

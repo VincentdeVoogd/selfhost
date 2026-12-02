@@ -13,3 +13,6 @@ __pycache__/
 .idea/
 Thumbs.db
 .DS_Store
+
+# Authelia: secrets en gebruikers (met wachtwoord-hashes)
+authelia/secrets/

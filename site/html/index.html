@@ -57,7 +57,7 @@
           <tr><td>home.</td><td>Homepage (dashboard)</td><td class="ok">online</td></tr>
           <tr><td>status.</td><td>Uptime Kuma (monitoring)</td><td class="ok">online</td></tr>
           <tr><td>—</td><td>Socket-proxy (intern)</td><td class="ok">online</td></tr>
-          <tr><td>auth.</td><td>Authelia (single sign-on)</td><td class="todo">gepland</td></tr>
+          <tr><td>auth.</td><td>Authelia (single sign-on)</td><td class="ok">online</td></tr>
           <tr><td>—</td><td>Backups</td><td class="todo">gepland</td></tr>
         </tbody>
       </table>
@@ -80,8 +80,27 @@
           <li><strong>Twee entrypoints</strong>: <code>web</code> (80) stuurt alles door naar <code>websecure</code> (443). Op <code>websecure</code> staan voor elke dienst standaard de certresolver en de middleware <code>security-headers</code>.</li>
           <li><strong>TLS-challenge</strong> voor Let's Encrypt. Standaard gebruik ik de staging-server, om tijdens het testen niet tegen rate limits aan te lopen. In productie zet je <code>ACME_CA_SERVER</code> in <code>.env</code> op de productieserver.</li>
           <li><strong><code>traefik/dynamic/middlewares.yml</code></strong> (file provider) bevat de security headers (HSTS, nosniff, frameDeny, referrer-policy) en verplicht minimaal TLS 1.2.</li>
-          <li>Het <strong>dashboard</strong> staat op <code>traefik.</code> en is voorlopig afgeschermd met basic auth. De gebruiker en de bcrypt-hash komen uit <code>.env</code>. Later vervang ik dat door Authelia.</li>
+          <li>Het <strong>dashboard</strong> staat op <code>traefik.</code> en zit achter Authelia. Enkel gebruikers in de groep <code>admins</code> krijgen toegang.</li>
+          <li>De middleware <code>authelia</code> (forwardAuth) staat in <code>middlewares.yml</code>. Elke router die beschermd moet worden, krijgt het label <code>middlewares=authelia@file</code>.</li>
           <li>Traefik heeft <strong>geen rechtstreekse toegang tot de Docker-socket</strong>. Het ontdekt containers via de <code>socket-proxy</code> (<code>--providers.docker.endpoint</code>), die enkel lezende API-calls doorlaat. Certificaten staan in het volume <code>traefik-certs</code>, zodat ze een herstart overleven.</li>
+        </ul>
+      </article>
+
+      <article>
+        <h3>Authelia (authenticatie)</h3>
+        <h4>Algemeen doel</h4>
+        <p>Authelia is een identity provider die voor al mijn diensten de login regelt. Traefik vraagt bij elke aanvraag aan Authelia of de bezoeker ingelogd is (forwardAuth). Zo niet, dan stuurt Traefik de bezoeker door naar het loginportaal op <code>auth.</code>. Na het inloggen geldt de sessie voor alle subdomeinen: single sign-on.</p>
+        <h4>Motivatie</h4>
+        <p>Mijn diensten bevatten persoonlijke gegevens: recepten, de status van mijn server en het beheer van Traefik. Elke dienst heeft een eigen login, maar die zijn niet allemaal even sterk, en sommige diensten, zoals de robot-tool en Homepage, hebben er geen. Met Authelia staat er één degelijke loginlaag voor alles, met bescherming tegen brute force en de mogelijkheid tot tweestapsverificatie. Authentik kan meer (OIDC, LDAP, een uitgebreid beheerpaneel), maar heeft een eigen PostgreSQL en Redis nodig. Authelia is één lichte container waarvan de configuratie volledig in een YAML-bestand in Git staat.</p>
+        <h4>Technische opmerkingen</h4>
+        <ul>
+          <li><strong>Toegangsregels</strong> (<code>access_control</code>): de standaard is <code>deny</code>. <code>info.</code> is publiek (<code>bypass</code>), omdat het documentatie voor de lezer is. <code>traefik.</code> vereist de groep <code>admins</code>. Alle andere subdomeinen vereisen een login.</li>
+          <li><strong>Gebruikers</strong> staan in een YAML-bestand met argon2id-hashes van de wachtwoorden. Dat bestand en de drie secrets (sessie, opslag, JWT) staan in <code>authelia/secrets/</code>, dat niet in Git staat. Je maakt ze aan met <code>maak-secrets.ps1</code> of <code>maak-secrets.sh</code>, en Authelia leest ze via <code>*_FILE</code>-omgevingsvariabelen.</li>
+          <li>Het domein staat niet in de configuratie. Het wordt ingevuld via de template-filter (<code>X_AUTHELIA_CONFIG_FILTERS=template</code> met <code>{{ env "DOMAIN" }}</code>), zodat dezelfde configuratie lokaal en op de server werkt.</li>
+          <li><strong>Sessie</strong>: de cookie geldt voor het hele domein. Je wordt na 2 uur inactiviteit uitgelogd, of na 12 uur in totaal. Met "onthoud mij" blijf je 1 maand ingelogd.</li>
+          <li><strong>Brute force</strong> (<code>regulation</code>): wie 5 keer fout inlogt binnen 10 minuten, wordt 15 minuten geblokkeerd.</li>
+          <li><strong>Opslag</strong>: SQLite in het volume <code>authelia-data</code>, versleuteld met de storage-key. Er is geen mailserver, dus meldingen zoals de code om 2FA te registreren komen in <code>/data/notification.txt</code>. Wachtwoord resetten via de webinterface staat uit.</li>
+          <li>Interne verbindingen gaan niet via Traefik en dus ook niet langs Authelia: de monitors van Uptime Kuma, de widgets van Homepage en de recepten-seed praten rechtstreeks met de containers.</li>
         </ul>
       </article>
 
@@ -214,13 +233,15 @@ cd selfhost</pre></li>
           <pre>cp .env.example .env</pre>
           Vul daarna in:
           <ul>
-            <li><code>DOMAIN</code>: het domein, of <code>localhost</code> om lokaal te testen.</li>
+            <li><code>DOMAIN</code>: het domein, of <code>localtest.me</code> om lokaal te testen. Alle subdomeinen van <code>localtest.me</code> wijzen naar 127.0.0.1. <code>localhost</code> werkt niet, omdat Authelia een cookiedomein met een punt nodig heeft.</li>
             <li><code>ACME_EMAIL</code>: het mailadres voor Let's Encrypt.</li>
             <li><code>ACME_CA_SERVER</code>: leeg laten voor staging, of de productie-URL voor geldige certificaten.</li>
-            <li><code>TRAEFIK_DASHBOARD_USERS</code>: genereren met <code>docker run --rm httpd:2.4-alpine htpasswd -nbB admin &lt;wachtwoord&gt;</code> en tussen enkele quotes zetten.</li>
             <li><code>MEALIE_DB_PASSWORD</code>: een lang willekeurig wachtwoord.</li>
           </ul>
         </li>
+        <li>Secrets en de eerste gebruiker voor Authelia aanmaken. Het script vraagt een gebruikersnaam, naam, e-mailadres en wachtwoord, en zet alles in <code>authelia/secrets/</code>, dat niet in Git staat:
+          <pre>./authelia/maak-secrets.sh            # Linux
+powershell -ExecutionPolicy Bypass -File authelia\maak-secrets.ps1   # Windows</pre></li>
         <li>Alles starten:
           <pre>docker compose up -d --build</pre>
           Compose bouwt het image van de robot-app, haalt de andere (vastgepinde) images op, maakt de netwerken en volumes aan en start de containers in de juiste volgorde.</li>
@@ -239,7 +260,7 @@ cd selfhost</pre></li>
       <p>Updaten gebeurt automatisch via de CI/CD-pipeline hieronder: een push naar <code>main</code> wordt getest en daarna uitgerold. Manueel kan het ook, met <code>git pull</code> en <code>docker compose up -d --build</code>. Compose maakt enkel de containers opnieuw aan waarvan de configuratie of het image veranderd is.</p>
 
       <h3>Publieke bereikbaarheid</h3>
-      <p class="note">Nog te bepalen: VPS met tunnel of Tailscale. Momenteel draait de setup lokaal (<code>DOMAIN=localhost</code>) met self-signed certificaten. Deze sectie vul ik aan zodra de server publiek bereikbaar is.</p>
+      <p class="note">Nog te bepalen: VPS met tunnel of Tailscale. Momenteel draait de setup lokaal (<code>DOMAIN=localtest.me</code>) met self-signed certificaten. Deze sectie vul ik aan zodra de server publiek bereikbaar is.</p>
 
       <h3>CI/CD met GitHub Actions</h3>
       <p>De pipeline staat in <code>.github/workflows/ci-cd.yml</code> en bestaat uit twee jobs:</p>
@@ -296,6 +317,7 @@ cd /opt/selfhost && git config core.sshCommand "ssh -i ~/.ssh/selfhost_deploy"</
       <h2>Beveiliging en hygiëne</h2>
       <ul>
         <li>Enkel poort 80 en 443 staan open, en 80 stuurt door naar HTTPS.</li>
+        <li>Alle diensten behalve de infopagina zitten achter een login via Authelia, met bescherming tegen brute force.</li>
         <li>Containers worden pas publiek met <code>traefik.enable=true</code>. Interne diensten zitten op een eigen intern netwerk.</li>
         <li>Geen enkele publieke dienst heeft de Docker-socket. Enkel de socket-proxy heeft er toegang toe, en die laat alleen lezende calls door.</li>
         <li>Secrets staan in <code>.env</code>, niet in Git.</li>

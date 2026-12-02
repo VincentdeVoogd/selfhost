@@ -1,5 +1,17 @@
 http:
   middlewares:
+    # Login via Authelia. Toevoegen aan een router met: middlewares=authelia@file
+    authelia:
+      forwardAuth:
+        address: http://authelia:9091/api/authz/forward-auth
+        trustForwardHeader: true
+        maxResponseBodySize: 8192
+        authResponseHeaders:
+          - Remote-User
+          - Remote-Groups
+          - Remote-Email
+          - Remote-Name
+
     security-headers:
       headers:
         stsSeconds: 31536000

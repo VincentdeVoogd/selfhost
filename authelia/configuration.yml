@@ -1,0 +1,62 @@
+# Authelia-configuratie (single sign-on voor alle diensten via Traefik).
+#
+# - {{ env "DOMAIN" }} wordt ingevuld via de template-filter
+#   (X_AUTHELIA_CONFIG_FILTERS=template in docker-compose.yml).
+# - Secrets en gebruikers staan in ./secrets/ (NIET in Git), aangemaakt met
+#   maak-secrets.ps1 (Windows) of maak-secrets.sh (Linux).
+
+theme: auto
+
+server:
+  address: 'tcp://:9091'
+
+log:
+  level: info
+
+totp:
+  issuer: 'selfhost'
+
+authentication_backend:
+  password_reset:
+    disable: true          # geen mailserver: wachtwoord resetten gebeurt via het gebruikersbestand
+  file:
+    path: /secrets/users_database.yml
+    watch: false
+    password:
+      algorithm: argon2
+
+access_control:
+  default_policy: deny     # alles wat hieronder niet expliciet toegelaten is, wordt geweigerd
+  rules:
+    # De infopagina is documentatie voor de lezer: publiek.
+    - domain: 'info.{{ env "DOMAIN" }}'
+      policy: bypass
+    # Beheer (Traefik-dashboard): enkel gebruikers in de groep admins.
+    - domain: 'traefik.{{ env "DOMAIN" }}'
+      policy: one_factor
+      subject: 'group:admins'
+    # Alle andere diensten: inloggen verplicht.
+    - domain: '*.{{ env "DOMAIN" }}'
+      policy: one_factor
+
+session:
+  expiration: 12h
+  inactivity: 2h
+  remember_me: 1M
+  cookies:
+    - domain: '{{ env "DOMAIN" }}'
+      authelia_url: 'https://auth.{{ env "DOMAIN" }}'
+      default_redirection_url: 'https://home.{{ env "DOMAIN" }}'
+
+regulation:                # bescherming tegen brute force
+  max_retries: 5
+  find_time: 10m
+  ban_time: 15m
+
+storage:
+  local:
+    path: /data/db.sqlite3
+
+notifier:
+  filesystem:              # geen mailserver: meldingen (bv. 2FA-registratie) komen in dit bestand
+    filename: /data/notification.txt

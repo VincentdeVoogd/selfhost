@@ -39,6 +39,12 @@
           slug: selfhost
 
 - Beheer:
+    - Authelia:
+        href: https://auth.{{HOMEPAGE_VAR_DOMAIN}}
+        description: Login voor alle diensten (single sign-on)
+        icon: authelia.png
+        server: docker
+        container: authelia
     - Traefik:
         href: https://traefik.{{HOMEPAGE_VAR_DOMAIN}}
         description: Reverse proxy-dashboard
