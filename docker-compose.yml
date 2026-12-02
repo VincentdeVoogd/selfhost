@@ -52,7 +52,7 @@ services:
       - traefik.http.routers.dashboard.rule=Host(`traefik.${DOMAIN}`)
       - traefik.http.routers.dashboard.entrypoints=websecure
       - traefik.http.routers.dashboard.service=api@internal
-      - traefik.http.routers.dashboard.middlewares=authelia@file   # login via Authelia (groep admins)
+      - traefik.http.routers.dashboard.middlewares=${AUTH_MIDDLEWARE:-authelia@file}   # login via Authelia (groep admins)
 
   robot-app:
     build: ./robot
@@ -75,7 +75,7 @@ services:
       - traefik.enable=true
       - traefik.http.routers.robot.rule=Host(`robot.${DOMAIN}`)
       - traefik.http.routers.robot.entrypoints=websecure
-      - traefik.http.routers.robot.middlewares=authelia@file
+      - traefik.http.routers.robot.middlewares=${AUTH_MIDDLEWARE:-authelia@file}
       - traefik.http.services.robot.loadbalancer.server.port=5000
 
   info:
@@ -133,7 +133,7 @@ services:
       - traefik.enable=true
       - traefik.http.routers.mealie.rule=Host(`recepten.${DOMAIN}`)
       - traefik.http.routers.mealie.entrypoints=websecure
-      - traefik.http.routers.mealie.middlewares=authelia@file
+      - traefik.http.routers.mealie.middlewares=${AUTH_MIDDLEWARE:-authelia@file}
       - traefik.http.services.mealie.loadbalancer.server.port=9000
 
   mealie-db:
@@ -187,7 +187,7 @@ services:
       - traefik.enable=true
       - traefik.http.routers.status.rule=Host(`status.${DOMAIN}`)
       - traefik.http.routers.status.entrypoints=websecure
-      - traefik.http.routers.status.middlewares=authelia@file
+      - traefik.http.routers.status.middlewares=${AUTH_MIDDLEWARE:-authelia@file}
       - traefik.http.services.status.loadbalancer.server.port=3001
 
   homepage:
@@ -212,7 +212,7 @@ services:
       - traefik.enable=true
       - traefik.http.routers.home.rule=Host(`home.${DOMAIN}`)
       - traefik.http.routers.home.entrypoints=websecure
-      - traefik.http.routers.home.middlewares=authelia@file
+      - traefik.http.routers.home.middlewares=${AUTH_MIDDLEWARE:-authelia@file}
       - traefik.http.services.home.loadbalancer.server.port=3000
 
   # Single sign-on: Traefik vraagt via forwardAuth aan Authelia of je ingelogd bent.
