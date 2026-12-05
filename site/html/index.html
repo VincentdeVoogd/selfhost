@@ -21,7 +21,7 @@
   <main>
     <section id="overzicht">
       <h2>Overzicht</h2>
-      <p>Alle diensten draaien als Docker-containers en staan beschreven in één <code>docker-compose.yml</code> in Git. Enkel de reverse proxy Traefik luistert op poort 80 en 443. Alle andere containers hebben geen open poorten en zijn alleen via Traefik bereikbaar.</p>
+      <p>Alle diensten draaien als Docker-containers en staan beschreven in één <code>docker-compose.yml</code> in Git. Enkel de reverse proxy Traefik luistert op poort 80 en 443. Alle andere containers hebben geen open poorten en zijn alleen via Traefik bereikbaar. In totaal draaien er 11 containers.</p>
       <pre class="schema">
  Internet
     │  HTTPS (443)
@@ -63,6 +63,7 @@
           <tr><td>—</td><td>Socket-proxy (intern)</td><td class="ok">online</td></tr>
           <tr><td>—</td><td>Redis (sessies Authelia, intern)</td><td class="ok">online</td></tr>
           <tr><td>auth.</td><td>Authelia (single sign-on)</td><td class="ok">online</td></tr>
+          <tr><td>(kaal domein)</td><td>Doorverwijzing naar deze pagina</td><td class="ok">online</td></tr>
           <tr><td>—</td><td>Backups</td><td class="todo">gepland</td></tr>
         </tbody>
       </table>
@@ -83,8 +84,8 @@
           <li><strong><code>exposedbydefault=false</code></strong>: een container wordt pas publiek als hij expliciet het label <code>traefik.enable=true</code> heeft. Een database kan dus nooit per ongeluk online komen.</li>
           <li><strong>Twee entrypoints</strong>: <code>web</code> (80) stuurt alles door naar <code>websecure</code> (443). Op <code>websecure</code> staan voor elke dienst standaard de certresolver en de middleware <code>security-headers</code>.</li>
           <li><strong>TLS-challenge</strong> voor Let's Encrypt. Standaard gebruik ik de staging-server, om tijdens het testen niet tegen rate limits aan te lopen. In productie zet je <code>ACME_CA_SERVER</code> in <code>.env</code> op de productieserver.</li>
-          <li><strong><code>traefik/dynamic/middlewares.yml</code></strong> (file provider) bevat de security headers (HSTS, nosniff, frameDeny, referrer-policy) en verplicht minimaal TLS 1.2.</li>
-          <li>Het <strong>dashboard</strong> staat op <code>traefik.</code> en zit achter Authelia. Enkel gebruikers in de groep <code>admins</code> krijgen toegang.</li>
+          <li><strong><code>traefik/dynamic/middlewares.yml</code></strong> (file provider) bevat de security headers (HSTS, nosniff, frameDeny, referrer-policy), de forwardAuth naar Authelia en een <code>ratelimit</code> voor de publieke diensten (gemiddeld 10 aanvragen per seconde per IP, pieken tot 30). Daarnaast verplicht het minimaal TLS 1.2 en zet het <code>sniStrict</code> aan: wie een onbekende hostnaam vraagt, krijgt geen certificaat.</li>
+          <li>Het <strong>dashboard</strong> staat op <code>traefik.</code> en zit achter Authelia. Enkel gebruikers in de groep <code>admins</code> krijgen toegang, met wachtwoord én TOTP.</li>
           <li>De middleware <code>authelia</code> (forwardAuth) staat in <code>middlewares.yml</code>. Elke router die beschermd moet worden, krijgt het label <code>middlewares=authelia@file</code>.</li>
           <li>Traefik heeft <strong>geen rechtstreekse toegang tot de Docker-socket</strong>. Het ontdekt containers via de <code>socket-proxy</code> (<code>--providers.docker.endpoint</code>), die enkel lezende API-calls doorlaat. Certificaten staan in het volume <code>traefik-certs</code>, zodat ze een herstart overleven.</li>
         </ul>
@@ -95,18 +96,18 @@
         <h4>Algemeen doel</h4>
         <p>Authelia is een identity provider die voor al mijn diensten de login regelt. Traefik vraagt bij elke aanvraag aan Authelia of de bezoeker ingelogd is (forwardAuth). Zo niet, dan stuurt Traefik de bezoeker door naar het loginportaal op <code>auth.</code>. Na het inloggen geldt de sessie voor alle subdomeinen: single sign-on.</p>
         <h4>Motivatie</h4>
-        <p>Mijn diensten bevatten persoonlijke gegevens: recepten, de status van mijn server en het beheer van Traefik. Elke dienst heeft een eigen login, maar die zijn niet allemaal even sterk, en sommige diensten, zoals de robot-tool en Homepage, hebben er geen. Met Authelia staat er één degelijke loginlaag voor alles, met bescherming tegen brute force en de mogelijkheid tot tweestapsverificatie.</p>
+        <p>Mijn diensten bevatten persoonlijke gegevens: recepten, de status van mijn server en het beheer van Traefik. Elke dienst heeft een eigen login, maar die zijn niet allemaal even sterk, en sommige diensten, zoals de robot-tool en Homepage, hebben er geen. Met Authelia staat er één degelijke loginlaag voor alles, met bescherming tegen brute force en tweestapsverificatie.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
           <li><strong>Toegangsregels</strong> (<code>access_control</code>): de standaard is <code>deny</code>. Publiek (<code>bypass</code>) is enkel wat geen gevoelige informatie bevat: de infopagina, de publieke startpagina (<code>home.</code>), de robot-tool, de publieke recepten in Mealie (<code>/g/home</code> met de API-paden <code>/api/explore/</code> en de receptfoto's) en de publieke statuspagina van Uptime Kuma (<code>/status/selfhost</code> met zijn API en afbeeldingen). Bij Mealie blijven het beheer, de rest van de API en het inloggen achter Authelia. Het beheer van Uptime Kuma werkt via <code>/socket.io/</code> en blijft dus afgeschermd. <code>traefik.</code> vereist de groep <code>admins</code>. Het beheerdashboard (<code>beheer.</code>), de rest van Mealie en het beheer van Uptime Kuma vereisen een login. Leden van <code>admins</code> hebben overal een <strong>tweede factor</strong> (TOTP) nodig (<code>two_factor</code>), ook bij het inloggen in Mealie via OIDC.</li>
-          <li><strong>Gebruikers</strong> staan in een YAML-bestand met argon2id-hashes van de wachtwoorden. Dat bestand en de drie secrets (sessie, opslag, JWT) staan in <code>authelia/secrets/</code>, dat niet in Git staat. Je maakt ze aan met <code>maak-secrets.ps1</code> of <code>maak-secrets.sh</code>, en Authelia leest ze via <code>*_FILE</code>-omgevingsvariabelen.</li>
+          <li><strong>Gebruikers</strong> staan in een YAML-bestand met argon2id-hashes van de wachtwoorden. Dat bestand en de secrets (sessie, opslag, JWT, de OIDC-sleutels en het Redis-wachtwoord) staan in <code>authelia/secrets/</code>, dat niet in Git staat. Je maakt ze aan met <code>maak-secrets.sh</code> of <code>maak-secrets.ps1</code>, en Authelia leest ze via <code>*_FILE</code>-omgevingsvariabelen.</li>
           <li>Het domein staat niet in de configuratie. Het wordt ingevuld via de template-filter (<code>X_AUTHELIA_CONFIG_FILTERS=template</code> met <code>{{ env "DOMAIN" }}</code>), zodat dezelfde configuratie lokaal en op de server werkt.</li>
           <li><strong>Sessie</strong>: de cookie geldt voor het hele domein. Je wordt na 2 uur inactiviteit uitgelogd, of na 12 uur in totaal. Met "onthoud mij" blijf je 1 maand ingelogd.</li>
           <li><strong>Brute force</strong> (<code>regulation</code>): wie 5 keer fout inlogt binnen 10 minuten, wordt 15 minuten geblokkeerd.</li>
           <li><strong>Sessies in Redis</strong> (container <code>authelia-redis</code>): Authelia bewaart wie ingelogd is niet in zijn eigen geheugen, maar in Redis. Herstart Authelia, bijvoorbeeld bij een automatische deploy, dan blijft iedereen ingelogd. Redis zit enkel op het interne netwerk <code>authelia-internal</code>, vraagt een wachtwoord (<code>AUTHELIA_REDIS_PASSWORD</code>, aangemaakt door <code>maak-secrets.sh</code>) en schrijft naar een volume (<code>--appendonly yes</code>), zodat sessies ook een herstart van Redis zelf overleven.</li>
-          <li><strong>Opslag</strong>: SQLite in het volume <code>authelia-data</code>, versleuteld met de storage-key. Er is geen mailserver, dus meldingen zoals de code om 2FA te registreren komen in <code>/data/notification.txt</code>. Wachtwoord resetten via de webinterface staat uit.</li>
+          <li><strong>Opslag</strong>: SQLite in het volume <code>authelia-data</code>, versleuteld met de storage-key. Er is geen mailserver, dus meldingen zoals de code om 2FA te registreren komen in <code>/data/notification.txt</code> (lezen met <code>docker compose exec authelia cat /data/notification.txt</code>). Wachtwoord resetten via de webinterface staat uit.</li>
           <li>De middleware staat in de labels als <code>${AUTH_MIDDLEWARE:-authelia@file}</code>. Standaard is dat Authelia. Om lokaal te testen zonder vertrouwde certificaten kan je in <code>.env</code> <code>AUTH_MIDDLEWARE=security-headers@file</code> zetten, een middleware die toch al actief is. Dan valt de login weg. Op de server blijft die variabele leeg.</li>
-          <li><strong>Twee manieren van single sign-on.</strong> Diensten zonder eigen login (Homepage, de robot-tool, het Traefik-dashboard) zitten achter <em>forwardAuth</em>: Traefik vraagt bij elke aanvraag aan Authelia of je ingelogd bent. Mealie heeft wel een eigen gebruikerssysteem. Daarvoor is Authelia ook een <strong>OpenID Connect-provider</strong>: Mealie stuurt je naar Authelia, en na het inloggen maakt Mealie zelf de gebruiker aan op basis van de gegevens die Authelia doorgeeft. Leden van de groep <code>admins</code> worden beheerder. Zo heb ik voor alles één account. Bij Uptime Kuma, dat geen OIDC ondersteunt, staat de eigen login uit, omdat Authelia er al voor staat.</li>
+          <li><strong>Twee manieren van single sign-on.</strong> Diensten zonder eigen login (het beheerdashboard, het Traefik-dashboard, Uptime Kuma) zitten achter <em>forwardAuth</em>: Traefik vraagt bij elke aanvraag aan Authelia of je ingelogd bent. Mealie heeft wel een eigen gebruikerssysteem. Daarvoor is Authelia ook een <strong>OpenID Connect-provider</strong>: Mealie stuurt je naar Authelia, en na het inloggen maakt Mealie zelf de gebruiker aan op basis van de gegevens die Authelia doorgeeft. Leden van de groep <code>admins</code> worden beheerder. Zo heb ik voor alles één account. Bij Uptime Kuma, dat geen OIDC ondersteunt, staat de eigen login uit, omdat Authelia er al voor staat.</li>
           <li><strong>OIDC-secrets</strong>: de RSA-sleutel waarmee Authelia tokens ondertekent, de HMAC-sleutel en de hash van het client secret voor Mealie staan in <code>authelia/secrets/</code>. Het secret zelf staat in <code>.env</code> (<code>MEALIE_OIDC_CLIENT_SECRET</code>), want Mealie heeft het in platte tekst nodig. Authelia bewaart enkel een pbkdf2-hash. <code>maak-secrets.sh</code> maakt alles aan.</li>
           <li>Interne verbindingen gaan niet via Traefik en dus ook niet langs Authelia: de monitors van Uptime Kuma, de widgets van Homepage en de recepten-seed praten rechtstreeks met de containers.</li>
         </ul>
@@ -143,6 +144,7 @@
           <li>In compose: <code>cap_drop: ALL</code>, <code>no-new-privileges</code> en geen open poorten. De app is enkel bereikbaar via Traefik op poort 5000.</li>
           <li>Omdat de tool <strong>publiek</strong> is, heeft hij grenzen tegen overbelasting: <code>move(n)</code> gaat tot 20, een programma heeft maximaal 100 instructies (8 robots en 20 instructies in de modus met meerdere robots) en een robot blijft binnen 60 vakjes van het startpunt. Grotere aanvragen dan 10 kB krijgen een 413. Zonder die grenzen kon één <code>move(1000000000)</code> een bord van honderden GB laten tekenen.</li>
           <li>Traefik beperkt het aantal aanvragen per IP-adres met de middleware <code>ratelimit@file</code> (gemiddeld 10 per seconde, pieken tot 30).</li>
+          <li><strong>Bewust aanvaarde risico's.</strong> Alle bezoekers delen één bord, omdat de toestand in het geheugen van het proces staat. En een paar gelijktijdige programma's in de modus met meerdere robots (elke actie duurt 1 seconde) kunnen de 4 threads even bezet houden, waardoor de app tijdelijk niet antwoordt. Voor een oefentool vind ik dat aanvaardbaar: dankzij de geheugenlimiet van de container raakt het geen andere diensten.</li>
         </ul>
       </article>
 
@@ -159,8 +161,9 @@
           <li>Mealie zit ook op het <code>proxy</code>-netwerk. Dat is nodig voor Traefik, en om recepten van websites te kunnen importeren.</li>
           <li><code>depends_on</code> met <code>condition: service_healthy</code>: Mealie start pas als <code>pg_isready</code> meldt dat de database klaar is.</li>
           <li>Het databasewachtwoord komt uit <code>.env</code> (<code>MEALIE_DB_PASSWORD</code>). Ontbreekt het, dan weigert <code>docker compose</code> te starten (<code>${VAR:?…}</code>) in plaats van met een leeg wachtwoord te draaien.</li>
-          <li><code>ALLOW_SIGNUP=false</code>: vreemden kunnen geen account aanmaken. De standaardlogin heb ik na de eerste start meteen gewijzigd.</li>
-          <li><strong>Recepten-seed</strong>: mijn recepten staan als code in <code>mealie-seed/</code>. De container <code>mealie-seed</code> (profiel <code>seed</code>) zet ze via de API van Mealie in de database. Bestaande recepten worden overgeslagen, dus hij mag meermaals draaien. Per recept uploadt hij ook een afbeelding uit <code>mealie-seed/afbeeldingen/</code>, maar enkel als het recept nog geen afbeelding heeft. Een foto die ik zelf in Mealie zet, wordt dus nooit overschreven. De pipeline draait hem na elke deploy. Hij zit enkel op <code>mealie-internal</code> en heeft dus geen internet nodig.</li>
+          <li><strong>Inloggen gaat via Authelia (OpenID Connect).</strong> Mealie stuurt je meteen door (<code>OIDC_AUTO_REDIRECT</code>), maakt bij de eerste login je gebruiker aan, en wie in de groep <code>admins</code> zit, wordt beheerder. <code>ALLOW_SIGNUP=false</code>: vreemden kunnen geen lokaal account aanmaken.</li>
+          <li><strong>Publieke recepten.</strong> Bezoekers kunnen zonder login de recepten bekijken op <code>/g/home</code>. Authelia laat daarvoor enkel de publieke pagina's door, met de API-paden die ze nodig hebben (<code>/api/explore/</code>, de receptfoto's en de bestanden van de frontend). Het beheer, de rest van de API en het inloggen blijven achter de login. In Mealie zelf zijn de groep en het huishouden niet privé, en zijn de recepten als publiek gemarkeerd.</li>
+          <li><strong>Recepten-seed</strong>: mijn recepten staan als code in <code>mealie-seed/</code>. De container <code>mealie-seed</code> (profiel <code>seed</code>) zet ze via de API van Mealie in de database. Bestaande recepten worden overgeslagen, dus hij mag meermaals draaien. Per recept uploadt hij ook een afbeelding uit <code>mealie-seed/afbeeldingen/</code>, maar enkel als het recept nog geen afbeelding heeft. Een foto die ik zelf in Mealie zet, wordt dus nooit overschreven. De pipeline draait hem na elke deploy. Hij zit enkel op <code>mealie-internal</code> en heeft dus geen internet nodig. Wil ik een recept toevoegen, dan zet ik het in <code>mealie-seed/</code> en push ik: de pipeline doet de rest.</li>
           <li>De volumes <code>mealie-data</code> (afbeeldingen en geheime sleutels) en <code>mealie-db</code> (database) moeten allebei in de backup.</li>
         </ul>
       </article>
@@ -174,7 +177,7 @@
           <li><strong><code>beheer.</code></strong> is mijn <strong>beheerdashboard</strong>, achter de login. Elke dienst krijgt een tegel met een link, de status van zijn container en waar mogelijk live gegevens, zoals het aantal recepten in Mealie of hoeveel monitors in Uptime Kuma online zijn. Bovenaan staan het CPU-, RAM- en schijfgebruik van de server.</li>
         </ul>
         <h4>Motivatie</h4>
-        <p>Met zes webdiensten op aparte subdomeinen wil ik niet elke URL moeten onthouden. Ik stel <code>home.</code> in als startpagina van mijn browser. Zo zie ik in één oogopslag of alles draait en zit alles één klik verder.</p>
+        <p>Met al die diensten op aparte subdomeinen wil ik niet elke URL moeten onthouden. Ik stel <code>beheer.</code> in als startpagina van mijn browser. Zo zie ik in één oogopslag of alles draait en zit alles één klik verder. Bezoekers krijgen op <code>home.</code> een eigen ingang, zodat ze kunnen zien wat er publiek te bekijken is, zonder iets van het beheer te zien.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
           <li>Twee instanties in plaats van één, omdat Homepage per instantie maar één configuratie heeft. De publieke instantie heeft <strong>geen toegang tot de socket-proxy, geen API-sleutels en geen serverinfo</strong>: alleen links en de publieke status-API van Uptime Kuma. Wat bezoekers niet mogen zien, staat dus ook niet in haar configuratie.</li>
@@ -206,11 +209,12 @@
                 <tr><td>Robot-tool</td><td><code>http://robot-app:5000</code></td></tr>
                 <tr><td>Infopagina</td><td><code>http://info:8080</code></td></tr>
                 <tr><td>Traefik</td><td><code>http://traefik:8080/ping</code></td></tr>
-                <tr><td>Homepage</td><td><code>http://homepage:3000</code></td></tr>
+                <tr><td>Homepage (beheer)</td><td><code>http://homepage:3000</code></td></tr>
+                <tr><td>Infopagina (publiek)</td><td><code>https://info.vincent.devoogd.be</code></td></tr>
               </tbody>
             </table>
-            De Mealie-database wordt niet rechtstreeks gemonitord. Ze zit op een intern netwerk waar Uptime Kuma niet bij kan, en als ze uitvalt, gaat de monitor van Mealie op rood. Zodra de server publiek bereikbaar is, komen er ook monitors bij voor de publieke URL's. Die testen meteen de tunnel, Traefik en de certificaten.</li>
-          <li>Na de eerste start maak je meteen het beheerdersaccount aan. Tot dan kan iedereen die de pagina opent dat account aanmaken.</li>
+            De Mealie-database wordt niet rechtstreeks gemonitord. Ze zit op een intern netwerk waar Uptime Kuma niet bij kan, en als ze uitvalt, gaat de monitor van Mealie op rood. De monitor op de publieke URL van de infopagina test meteen de hele keten: DNS, de VPS, de tunnel, Traefik en het certificaat.</li>
+          <li>Na de eerste start maak je meteen het beheerdersaccount aan. Tot dan kan iedereen die de pagina opent dat account aanmaken. Daarna heb ik de eigen login uitgezet (<em>Settings → Security</em>), omdat Authelia er al voor staat.</li>
         </ul>
       </article>
 
@@ -225,6 +229,7 @@
           <li><code>CONTAINERS=1</code> en <code>INFO=1</code> laten het oplijsten en inspecteren van containers toe. <code>POST=0</code> blokkeert alles wat iets wijzigt.</li>
           <li>De proxy zit enkel op het netwerk <code>socket</code>. Dat is <code>internal: true</code>, en alleen Traefik en Homepage zitten erop.</li>
           <li>Het is de <strong>enige</strong> container in de stack waarin de Docker-socket gemount is.</li>
+          <li>Beperking: wie containers mag inspecteren, ziet ook hun omgevingsvariabelen, en dus de wachtwoorden daarin. Daarom zitten alleen Traefik en de beheer-Homepage op het netwerk <code>socket</code>, en niet de publieke diensten.</li>
         </ul>
       </article>
     </section>
@@ -253,9 +258,12 @@ cd selfhost</pre></li>
             <li><code>ACME_EMAIL</code>: het mailadres voor Let's Encrypt.</li>
             <li><code>ACME_CA_SERVER</code>: leeg laten voor staging, of de productie-URL voor geldige certificaten.</li>
             <li><code>MEALIE_DB_PASSWORD</code>: een lang willekeurig wachtwoord.</li>
+            <li><code>MEALIE_API_KEY</code>: eerst leeg laten, je maakt het token later aan in Mealie.</li>
+            <li><code>AUTH_MIDDLEWARE</code>: leeg laten (enkel om lokaal zonder login te testen).</li>
+            <li><code>MEALIE_OIDC_CLIENT_SECRET</code> en <code>AUTHELIA_REDIS_PASSWORD</code> vult het script in de volgende stap zelf in.</li>
           </ul>
         </li>
-        <li>Secrets en de eerste gebruiker voor Authelia aanmaken. Het script vraagt een gebruikersnaam, naam, e-mailadres en wachtwoord, en zet alles in <code>authelia/secrets/</code>, dat niet in Git staat:
+        <li>Secrets en de eerste gebruiker voor Authelia aanmaken. Het script vraagt een gebruikersnaam, naam, e-mailadres en wachtwoord, en zet alles in <code>authelia/secrets/</code>, dat niet in Git staat. Het maakt ook de OIDC-sleutels en het Redis-wachtwoord aan. Bestaande secrets worden nooit overschreven:
           <pre>./authelia/maak-secrets.sh            # Linux
 powershell -ExecutionPolicy Bypass -File authelia\maak-secrets.ps1   # Windows</pre></li>
         <li><em>Enkel lokaal testen:</em> browsers vertrouwen de self-signed certificaten van Traefik niet, en dan werkt de login van Authelia niet. Daarom maak je met <a href="https://github.com/FiloSottile/mkcert">mkcert</a> een lokaal vertrouwd certificaat:
@@ -270,8 +278,9 @@ cp traefik/dynamic/tls-lokaal.yml.example traefik/dynamic/tls-lokaal.yml</pre>
         <li>De diensten zijn bereikbaar op <code>https://home.&lt;DOMAIN&gt;</code> (de publieke startpagina), <code>beheer.</code> (het beheerdashboard met links naar alles), <code>info.</code>, <code>robot.</code>, <code>recepten.</code>, <code>status.</code> en <code>traefik.</code>.</li>
         <li>Eerste configuratie:
           <ul>
-            <li><strong>Mealie:</strong> log in met de standaardlogin en wijzig die meteen. Maak een API-token aan, zet het als <code>MEALIE_API_KEY</code> in <code>.env</code> en voer <code>docker compose --profile seed run --rm mealie-seed</code> uit voor de recepten.</li>
-            <li><strong>Uptime Kuma:</strong> maak meteen het beheerdersaccount aan. Voeg daarna een HTTP-monitor toe per dienst en een statuspagina met de slug <code>selfhost</code>.</li>
+            <li><strong>Authelia:</strong> bij de eerste login vraagt Authelia om een tweede factor te registreren (TOTP). De bevestigingscode staat in <code>/data/notification.txt</code> in de container.</li>
+            <li><strong>Mealie:</strong> log in via Authelia. Als lid van <code>admins</code> word je beheerder. Verwijder het standaardaccount van Mealie (<code>changeme@example.com</code>). Maak een API-token aan (<em>Profiel → API Tokens</em>), zet het als <code>MEALIE_API_KEY</code> in <code>.env</code> en voer <code>docker compose --profile seed run --rm mealie-seed</code> uit voor de recepten.</li>
+            <li><strong>Uptime Kuma:</strong> maak meteen het beheerdersaccount aan. Voeg daarna een HTTP-monitor toe per dienst en een statuspagina met de slug <code>selfhost</code>, en zet de eigen login uit.</li>
             <li>Voer opnieuw <code>docker compose up -d</code> uit, zodat Homepage het Mealie-token oppikt.</li>
           </ul>
         </li>
@@ -303,7 +312,9 @@ cp traefik/dynamic/tls-lokaal.yml.example traefik/dynamic/tls-lokaal.yml</pre>
         <li><strong>HAProxy in TCP-modus</strong> (<code>vps/haproxy.cfg</code>) stuurt 80 en 443 ongeopend door. TLS eindigt pas bij Traefik op de laptop, dus de VPS kan het verkeer niet lezen. Wordt de VPS gehackt, dan zijn mijn data en wachtwoorden niet meteen blootgesteld.</li>
         <li><strong>PROXY protocol</strong> (<code>send-proxy-v2</code>): HAProxy geeft het echte IP-adres van de bezoeker mee. Traefik vertrouwt die informatie enkel van het tunnel-IP van de VPS (<code>proxyprotocol.trustedips=10.8.0.1</code>). Zonder dat ziet Traefik voor elke bezoeker het IP van de VPS. Dan zouden logs nutteloos zijn, en zou de bescherming tegen brute force van Authelia iedereen tegelijk blokkeren.</li>
         <li><strong>Sleutels</strong>: de configuratie van WireGuard (<code>vps/wg0.conf</code>, <code>laptop/wg0.conf</code>) staat in Git, maar zonder private sleutels. Die staan enkel op de machines zelf (<code>/etc/wireguard/*.key</code>) en worden geladen via <code>PostUp</code>.</li>
-        <li><strong>Firewall</strong>: in de Network Security Group van Azure staan enkel 22/tcp (SSH, enkel met sleutel), 80/tcp, 443/tcp en 51820/udp open.</li>
+        <li><strong>Firewall</strong>: in de Network Security Group van Azure staan enkel 22/tcp (SSH), 80/tcp, 443/tcp en 51820/udp open.</li>
+        <li><strong>VPS geharden</strong>: SSH enkel met een sleutel en zonder root-login (<code>PermitRootLogin no</code>). <code>fail2ban</code> verbant IP-adressen na 5 mislukte pogingen binnen 10 minuten, met een steeds langere ban voor wie terugkomt.</li>
+        <li><strong>Laptop afgeschermd van de VPS</strong>: <code>ufw</code> laat via de tunnel (<code>wg0</code>) enkel 80 en 443 binnen. Wordt de VPS gehackt, dan kan de aanvaller niet bij SSH of andere diensten op de laptop. SSH naar de laptop mag enkel vanaf het thuisnetwerk. De poorten van Docker lopen buiten <code>ufw</code> om, dus de websites blijven gewoon bereikbaar.</li>
       </ul>
 
       <h3>CI/CD met GitHub Actions</h3>
@@ -325,13 +336,14 @@ cp traefik/dynamic/tls-lokaal.yml.example traefik/dynamic/tls-lokaal.yml</pre>
    │ self-hosted runner)     │
    │ · git reset naar commit │
    │ · compose up --wait     │
+   │ · recepten-seed         │
    │ · oude images opruimen  │
    └─────────────────────────┘
       </pre>
       <ul>
         <li><strong>test</strong> draait bij elke push en pull request op een runner van GitHub. Die job controleert of <code>docker-compose.yml</code> geldig is, bouwt het image van de robot-app en start het om te controleren dat de app antwoordt. Faalt een stap, dan wordt er niets uitgerold.</li>
         <li><strong>deploy</strong> draait enkel na een geslaagde test op <code>main</code>, en op een <em>self-hosted runner</em> op mijn eigen server. Die runner maakt zelf een uitgaande verbinding met GitHub. Daardoor hoeft er geen SSH-poort open te staan en hoeft GitHub mijn server niet te kunnen bereiken. Dat werkt dus ook voor een server thuis achter NAT.</li>
-        <li>De deploy zet de code in de deploymap exact op de geteste commit (<code>git reset --hard &lt;sha&gt;</code>). Daarna wacht <code>docker compose up --wait</code> tot alle containers <em>healthy</em> zijn. Lukt dat niet binnen 3 minuten, dan wordt de job rood.</li>
+        <li>De deploy zet de code in de deploymap exact op de geteste commit (<code>git reset --hard &lt;sha&gt;</code>). Daarna wacht <code>docker compose up --wait</code> tot alle containers <em>healthy</em> zijn. Lukt dat niet binnen 3 minuten, dan wordt de job rood. Daarna zet de recepten-seed nieuwe recepten in Mealie.</li>
         <li><code>.env</code> staat enkel op de server in de deploymap en wordt door de pipeline nooit aangeraakt. Secrets komen dus nooit in GitHub terecht.</li>
         <li>Pull requests gebruiken nooit de self-hosted runner. Zo kan code die nog niet nagekeken is niet op mijn server uitgevoerd worden.</li>
         <li><code>concurrency</code> zorgt dat er nooit twee deploys tegelijk lopen.</li>
@@ -365,16 +377,18 @@ sudo cat /home/deploy/.ssh/selfhost_deploy.pub</pre>
       <h2>Beveiliging en hygiëne</h2>
       <ul>
         <li>Enkel poort 80 en 443 staan open, en 80 stuurt door naar HTTPS.</li>
-        <li>Alle diensten behalve de infopagina, de robot-tool en de publieke statuspagina zitten achter een login via Authelia, met bescherming tegen brute force.</li>
+        <li>Alles zit achter een login via Authelia, met bescherming tegen brute force, behalve wat bewust publiek is en geen gevoelige informatie bevat: de infopagina, de publieke startpagina, de robot-tool, de publieke recepten en de publieke statuspagina.</li>
         <li>Containers worden pas publiek met <code>traefik.enable=true</code>. Interne diensten zitten op een eigen intern netwerk.</li>
         <li>Geen enkele publieke dienst heeft de Docker-socket. Enkel de socket-proxy heeft er toegang toe, en die laat alleen lezende calls door.</li>
         <li>Secrets staan in <code>.env</code>, niet in Git.</li>
-        <li>Containers draaien zonder extra rechten (<code>cap_drop: ALL</code> en <code>no-new-privileges</code> waar mogelijk), als non-root en waar mogelijk met een read-only bestandssysteem.</li>
+        <li>Alle containers hebben <code>no-new-privileges</code>. Waar het kan, draaien ze ook zonder extra rechten (<code>cap_drop: ALL</code>), als non-root en met een read-only bestandssysteem: de robot-app, de infopagina en de seed.</li>
         <li>Alle image-versies zijn vastgepind, dus een update gebeurt bewust en niet per ongeluk.</li>
         <li>Elke container heeft een healthcheck, of wacht op die van zijn afhankelijkheden.</li>
         <li>Elke container heeft een geheugenlimiet (<code>mem_limit</code>) en een maximum aantal processen (<code>pids_limit</code>). Zo kan één dienst die op hol slaat de rest van de server niet meetrekken.</li>
         <li>Beheerders loggen in met wachtwoord én TOTP. Publieke diensten hebben grenzen op hun invoer en een rate limit.</li>
         <li>TLS vanaf versie 1.2, met <code>sniStrict</code>: wie een onbekende hostnaam vraagt, krijgt geen certificaat. SSL Labs en securityheaders.com geven allebei A+.</li>
+        <li>De VPS heeft <code>fail2ban</code> en geen root-login. De laptop laat via de tunnel enkel 80 en 443 binnen (<code>ufw</code>).</li>
+        <li>De CI/CD-runner draait als aparte gebruiker <code>deploy</code>, zonder sudo en zonder toegang tot mijn persoonlijke bestanden.</li>
       </ul>
     </section>
   </main>
