@@ -94,7 +94,7 @@
         <p>Mijn diensten bevatten persoonlijke gegevens: recepten, de status van mijn server en het beheer van Traefik. Elke dienst heeft een eigen login, maar die zijn niet allemaal even sterk, en sommige diensten, zoals de robot-tool en Homepage, hebben er geen. Met Authelia staat er één degelijke loginlaag voor alles, met bescherming tegen brute force en de mogelijkheid tot tweestapsverificatie.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
-          <li><strong>Toegangsregels</strong> (<code>access_control</code>): de standaard is <code>deny</code>. Publiek (<code>bypass</code>) is enkel wat geen gevoelige informatie bevat: de infopagina, de robot-tool en de publieke statuspagina van Uptime Kuma (<code>/status/selfhost</code> met zijn API en afbeeldingen). Het beheer van Uptime Kuma werkt via <code>/socket.io/</code> en blijft dus afgeschermd. <code>traefik.</code> vereist de groep <code>admins</code>. Homepage, Mealie en het beheer van Uptime Kuma vereisen een login.</li>
+          <li><strong>Toegangsregels</strong> (<code>access_control</code>): de standaard is <code>deny</code>. Publiek (<code>bypass</code>) is enkel wat geen gevoelige informatie bevat: de infopagina, de robot-tool en de publieke statuspagina van Uptime Kuma (<code>/status/selfhost</code> met zijn API en afbeeldingen). Het beheer van Uptime Kuma werkt via <code>/socket.io/</code> en blijft dus afgeschermd. <code>traefik.</code> vereist de groep <code>admins</code>. Homepage, Mealie en het beheer van Uptime Kuma vereisen een login. Leden van <code>admins</code> hebben overal een <strong>tweede factor</strong> (TOTP) nodig (<code>two_factor</code>), ook bij het inloggen in Mealie via OIDC.</li>
           <li><strong>Gebruikers</strong> staan in een YAML-bestand met argon2id-hashes van de wachtwoorden. Dat bestand en de drie secrets (sessie, opslag, JWT) staan in <code>authelia/secrets/</code>, dat niet in Git staat. Je maakt ze aan met <code>maak-secrets.ps1</code> of <code>maak-secrets.sh</code>, en Authelia leest ze via <code>*_FILE</code>-omgevingsvariabelen.</li>
           <li>Het domein staat niet in de configuratie. Het wordt ingevuld via de template-filter (<code>X_AUTHELIA_CONFIG_FILTERS=template</code> met <code>{{ env "DOMAIN" }}</code>), zodat dezelfde configuratie lokaal en op de server werkt.</li>
           <li><strong>Sessie</strong>: de cookie geldt voor het hele domein. Je wordt na 2 uur inactiviteit uitgelogd, of na 12 uur in totaal. Met "onthoud mij" blijf je 1 maand ingelogd.</li>
@@ -137,6 +137,8 @@
           <li>De app draait met <strong>gunicorn</strong>, niet met de Flask-devserver, en als non-root gebruiker (<code>appuser</code>, uid 10001).</li>
           <li>Gunicorn draait met <strong>1 worker</strong> en 4 threads. De toestand van het bord staat in het geheugen van het proces. Met meerdere workers zou elke aanvraag een andere toestand kunnen zien.</li>
           <li>In compose: <code>cap_drop: ALL</code>, <code>no-new-privileges</code> en geen open poorten. De app is enkel bereikbaar via Traefik op poort 5000.</li>
+          <li>Omdat de tool <strong>publiek</strong> is, heeft hij grenzen tegen overbelasting: <code>move(n)</code> gaat tot 20, een programma heeft maximaal 100 instructies (8 robots en 20 instructies in de modus met meerdere robots) en een robot blijft binnen 60 vakjes van het startpunt. Grotere aanvragen dan 10 kB krijgen een 413. Zonder die grenzen kon één <code>move(1000000000)</code> een bord van honderden GB laten tekenen.</li>
+          <li>Traefik beperkt het aantal aanvragen per IP-adres met de middleware <code>ratelimit@file</code> (gemiddeld 10 per seconde, pieken tot 30).</li>
         </ul>
       </article>
 
@@ -350,13 +352,16 @@ cd /opt/selfhost && git config core.sshCommand "ssh -i ~/.ssh/selfhost_deploy"</
       <h2>Beveiliging en hygiëne</h2>
       <ul>
         <li>Enkel poort 80 en 443 staan open, en 80 stuurt door naar HTTPS.</li>
-        <li>Alle diensten behalve de infopagina zitten achter een login via Authelia, met bescherming tegen brute force.</li>
+        <li>Alle diensten behalve de infopagina, de robot-tool en de publieke statuspagina zitten achter een login via Authelia, met bescherming tegen brute force.</li>
         <li>Containers worden pas publiek met <code>traefik.enable=true</code>. Interne diensten zitten op een eigen intern netwerk.</li>
         <li>Geen enkele publieke dienst heeft de Docker-socket. Enkel de socket-proxy heeft er toegang toe, en die laat alleen lezende calls door.</li>
         <li>Secrets staan in <code>.env</code>, niet in Git.</li>
         <li>Containers draaien zonder extra rechten (<code>cap_drop: ALL</code> en <code>no-new-privileges</code> waar mogelijk), als non-root en waar mogelijk met een read-only bestandssysteem.</li>
         <li>Alle image-versies zijn vastgepind, dus een update gebeurt bewust en niet per ongeluk.</li>
         <li>Elke container heeft een healthcheck, of wacht op die van zijn afhankelijkheden.</li>
+        <li>Elke container heeft een geheugenlimiet (<code>mem_limit</code>) en een maximum aantal processen (<code>pids_limit</code>). Zo kan één dienst die op hol slaat de rest van de server niet meetrekken.</li>
+        <li>Beheerders loggen in met wachtwoord én TOTP. Publieke diensten hebben grenzen op hun invoer en een rate limit.</li>
+        <li>TLS vanaf versie 1.2, met <code>sniStrict</code>: wie een onbekende hostnaam vraagt, krijgt geen certificaat. SSL Labs en securityheaders.com geven allebei A+.</li>
       </ul>
     </section>
   </main>

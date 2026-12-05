@@ -3,6 +3,9 @@ services:
     image: traefik:v3.7
     container_name: traefik
     restart: unless-stopped
+    # Limieten: één container kan niet het geheugen van de hele laptop opgebruiken.
+    mem_limit: 256m
+    pids_limit: 256
     command:
       # Providers: enkel containers met traefik.enable=true worden gepubliceerd
       - --providers.docker=true
@@ -62,6 +65,8 @@ services:
     build: ./robot
     container_name: robot-app
     restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 256
     # Geen ports meer: enkel bereikbaar via Traefik
     networks:
       - proxy
@@ -79,13 +84,15 @@ services:
       - traefik.enable=true
       - traefik.http.routers.robot.rule=Host(`robot.${DOMAIN}`)
       - traefik.http.routers.robot.entrypoints=websecure
-      - traefik.http.routers.robot.middlewares=${AUTH_MIDDLEWARE:-authelia@file}
+      - traefik.http.routers.robot.middlewares=${AUTH_MIDDLEWARE:-authelia@file},ratelimit@file   # publiek: max. aanvragen per IP
       - traefik.http.services.robot.loadbalancer.server.port=5000
 
   info:
     image: nginxinc/nginx-unprivileged:1.29-alpine
     container_name: info
     restart: unless-stopped
+    mem_limit: 64m
+    pids_limit: 256
     read_only: true
     tmpfs:
       - /tmp
@@ -120,6 +127,8 @@ services:
     image: ghcr.io/mealie-recipes/mealie:v3.32.0
     container_name: mealie
     restart: unless-stopped
+    mem_limit: 1g
+    pids_limit: 256
     depends_on:
       mealie-db:
         condition: service_healthy
@@ -161,6 +170,8 @@ services:
     image: postgres:17-alpine
     container_name: mealie-db
     restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 256
     environment:
       POSTGRES_DB: mealie
       POSTGRES_USER: mealie
@@ -183,6 +194,8 @@ services:
     image: tecnativa/docker-socket-proxy:v0.5.0
     container_name: socket-proxy
     restart: unless-stopped
+    mem_limit: 64m
+    pids_limit: 256
     environment:
       CONTAINERS: 1   # containers oplijsten/inspecteren (Traefik + Homepage)
       INFO: 1         # systeeminfo
@@ -198,6 +211,8 @@ services:
     image: louislam/uptime-kuma:2.5.11-slim
     container_name: uptime-kuma
     restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 256
     volumes:
       - uptime-kuma-data:/app/data
     networks:
@@ -215,6 +230,8 @@ services:
     image: ghcr.io/gethomepage/homepage:v1.13
     container_name: homepage
     restart: unless-stopped
+    mem_limit: 512m
+    pids_limit: 256
     depends_on:
       - socket-proxy
     environment:
@@ -241,6 +258,8 @@ services:
     image: authelia/authelia:4.39.28
     container_name: authelia
     restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 256
     environment:
       TZ: Europe/Brussels
       DOMAIN: ${DOMAIN}
@@ -274,6 +293,8 @@ services:
     image: redis:8.2-alpine
     container_name: authelia-redis
     restart: unless-stopped
+    mem_limit: 128m
+    pids_limit: 256
     command: ["redis-server", "--requirepass", "${AUTHELIA_REDIS_PASSWORD:?AUTHELIA_REDIS_PASSWORD ontbreekt in .env (draai authelia/maak-secrets.sh)}", "--appendonly", "yes"]
     environment:
       REDISCLI_AUTH: ${AUTHELIA_REDIS_PASSWORD:-}   # voor de healthcheck
@@ -305,6 +326,8 @@ services:
       - ./mealie-seed:/seed:ro
     networks:
       - mealie-internal
+    mem_limit: 256m
+    pids_limit: 64
     read_only: true
     cap_drop:
       - ALL

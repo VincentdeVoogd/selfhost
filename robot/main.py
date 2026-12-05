@@ -16,6 +16,13 @@ class OngeldigeCode(Exception):
 
 AANTAL_ARGUMENTEN = {"move": 1, "turn_left": 0, "turn_right": 0}
 
+# Grenzen, zodat één bezoeker de server niet kan overbelasten (de app is publiek).
+MAX_AFSTAND = 20            # hoogste n in move(n)
+MAX_INSTRUCTIES = 100       # instructies per programma (stap voor stap)
+MAX_INSTRUCTIES_ROBOTS = 20 # elke actie duurt 1 s, dus dit houdt een aanvraag kort
+MAX_ROBOTS = 8
+MAX_BORD = 60               # hoe ver een robot van (0, 0) mag gaan (in vakjes)
+
 toestand = {"x": 0, "y": 0, "richting": "noord"}
 vorige = dict(toestand)          # toestand vóór de laatste klik (voor de animatie)
 commandos = []
@@ -91,6 +98,8 @@ class RobotVisitor(ast.NodeVisitor):
                     and type(arg.value) is int
                     and arg.value > 0):
                 raise OngeldigeCode("Fout: ongeldig argument voor move")
+            if arg.value > MAX_AFSTAND:
+                raise OngeldigeCode(f"Fout: move mag maximaal {MAX_AFSTAND} stappen zijn")
 
     def maak_commando(self, call):
         functie = call.func.id
@@ -158,6 +167,8 @@ class RobotsVisitor(ast.NodeVisitor):
                     and type(arg.value) is int
                     and arg.value > 0):
                 raise OngeldigeCode("Fout: ongeldig argument voor move")
+            if arg.value > MAX_AFSTAND:
+                raise OngeldigeCode(f"Fout: move mag maximaal {MAX_AFSTAND} stappen zijn")
 
     def voeg_actie_toe(self, call):
         if not (isinstance(call.func, ast.Attribute)
@@ -251,6 +262,12 @@ def bereken_pad(acties):
         pas_toe(t, actie)
         punten.append((t["x"], t["y"]))
     return punten
+
+
+def controleer_bord(pad):
+    """Weigert programma's die te ver van het startpunt gaan (te groot bord)."""
+    if any(abs(x) > MAX_BORD or abs(y) > MAX_BORD for x, y in pad):
+        raise OngeldigeCode(f"Fout: de robot mag maximaal {MAX_BORD} vakjes van (0, 0) gaan")
 
 
 def beschrijf(commando):
@@ -624,21 +641,24 @@ def toon_resultaat():
 
 
 app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 10 * 1024   # grotere aanvragen krijgen 413
 
 VOORBEELD_STAP = "move(2)\nturn_right()\nmove(3)\nturn_left()\nmove(1)"
 INSTRUCTIES_STAP = """
-    <dt><code>move(n)</code></dt><dd>n stappen vooruit, met n een positief geheel getal</dd>
+    <dt><code>move(n)</code></dt><dd>n stappen vooruit, met n een geheel getal van 1 tot 20</dd>
     <dt><code>turn_left()</code></dt><dd>een kwartslag naar links</dd>
     <dt><code>turn_right()</code></dt><dd>een kwartslag naar rechts</dd>
     <dt>Startpositie</dt><dd>(0, 0), kijkend naar het noorden</dd>
+    <dt>Grenzen</dt><dd>maximaal 100 instructies, en de robot blijft binnen 60 vakjes van het startpunt</dd>
 """
 
 VOORBEELD_ROBOTS = "a.move(2)\nb.turn_right()\na.turn_left()\nb.move(4)\na.move(1)"
 INSTRUCTIES_ROBOTS = """
-    <dt><code>a.move(n)</code></dt><dd>robot a gaat n stappen vooruit</dd>
+    <dt><code>a.move(n)</code></dt><dd>robot a gaat n stappen vooruit (n van 1 tot 20)</dd>
     <dt><code>b.turn_left()</code></dt><dd>robot b draait een kwartslag naar links</dd>
     <dt><code>b.turn_right()</code></dt><dd>robot b draait een kwartslag naar rechts</dd>
     <dt>Robots</dt><dd>elke naam is een eigen robot; ze starten allemaal op (0, 0) en werken tegelijk</dd>
+    <dt>Grenzen</dt><dd>maximaal 8 robots en 20 instructies in totaal</dd>
 """
 
 
@@ -662,17 +682,26 @@ def home():
         except OngeldigeCode as fout:
             return fout_pagina("Ongeldig programma", str(fout), "/", "stap")
 
-        commandos = visitor.commandos
-        toestand.update({"x": 0, "y": 0, "richting": "noord"})
-        vorige = dict(toestand)
-        index = 0
+        if len(visitor.commandos) > MAX_INSTRUCTIES:
+            return fout_pagina("Ongeldig programma",
+                               f"Fout: maximaal {MAX_INSTRUCTIES} instructies", "/", "stap")
 
         # het hele pad vooraf berekenen, enkel om het bord te kunnen tekenen
         kopie = {"x": 0, "y": 0, "richting": "noord"}
-        pad = [(0, 0)]
-        for c in commandos:
+        nieuw_pad = [(0, 0)]
+        for c in visitor.commandos:
             c.perform(kopie)
-            pad.append((kopie["x"], kopie["y"]))
+            nieuw_pad.append((kopie["x"], kopie["y"]))
+        try:
+            controleer_bord(nieuw_pad)
+        except OngeldigeCode as fout:
+            return fout_pagina("Ongeldig programma", str(fout), "/", "stap")
+
+        commandos = visitor.commandos
+        pad = nieuw_pad
+        toestand.update({"x": 0, "y": 0, "richting": "noord"})
+        vorige = dict(toestand)
+        index = 0
 
         return toon_resultaat()
 
@@ -710,6 +739,17 @@ def robots():
         visitor = RobotsVisitor()
         try:
             visitor.visit(boom)
+        except OngeldigeCode as fout:
+            return fout_pagina("Ongeldig programma", str(fout), "/robots", "robots")
+
+        totaal = sum(len(acties) for acties in visitor.robots.values())
+        try:
+            if len(visitor.robots) > MAX_ROBOTS:
+                raise OngeldigeCode(f"Fout: maximaal {MAX_ROBOTS} robots")
+            if totaal > MAX_INSTRUCTIES_ROBOTS:
+                raise OngeldigeCode(f"Fout: maximaal {MAX_INSTRUCTIES_ROBOTS} instructies")
+            for acties in visitor.robots.values():
+                controleer_bord(bereken_pad(acties))
         except OngeldigeCode as fout:
             return fout_pagina("Ongeldig programma", str(fout), "/robots", "robots")
 

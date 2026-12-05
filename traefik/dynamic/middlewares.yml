@@ -12,6 +12,14 @@ http:
           - Remote-Email
           - Remote-Name
 
+    # Voor publieke diensten: maximaal 10 aanvragen per seconde per IP-adres
+    # (pieken tot 30). Het IP komt uit het PROXY protocol van de VPS.
+    ratelimit:
+      rateLimit:
+        average: 10
+        period: 1s
+        burst: 30
+
     security-headers:
       headers:
         stsSeconds: 31536000
@@ -24,3 +32,4 @@ tls:
   options:
     default:
       minVersion: VersionTLS12
+      sniStrict: true      # geen standaardcertificaat voor onbekende hostnamen

@@ -45,11 +45,16 @@ access_control:
         - '^/upload/.*$'
         - '^/(icon\.svg|favicon\.ico|manifest\.json|apple-touch-icon\.png)$'
       policy: bypass
-    # Beheer (Traefik-dashboard): enkel gebruikers in de groep admins.
+    # Beheer (Traefik-dashboard): enkel gebruikers in de groep admins, met 2FA.
     - domain: 'traefik.{{ env "DOMAIN" }}'
-      policy: one_factor
+      policy: two_factor
       subject: 'group:admins'
-    # Alle andere diensten: inloggen verplicht.
+    # Admins hebben overal een tweede factor (TOTP) nodig: een gestolen
+    # wachtwoord alleen is niet genoeg.
+    - domain: '*.{{ env "DOMAIN" }}'
+      policy: two_factor
+      subject: 'group:admins'
+    # Alle andere gebruikers: inloggen verplicht.
     - domain: '*.{{ env "DOMAIN" }}'
       policy: one_factor
 
@@ -89,7 +94,7 @@ identity_providers:
         # pbkdf2-hash van MEALIE_OIDC_CLIENT_SECRET uit .env
         client_secret: {{ secret "/secrets/oidc_mealie_secret.digest" | msquote }}
         public: false
-        authorization_policy: 'one_factor'
+        authorization_policy: 'two_factor'   # zelfde eis als de rest voor admins
         require_pkce: true
         pkce_challenge_method: 'S256'
         redirect_uris:
