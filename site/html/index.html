@@ -72,7 +72,6 @@
         <p>Traefik is een reverse proxy. Het ontvangt al het binnenkomende webverkeer en stuurt elke aanvraag op basis van het subdomein door naar de juiste container. Daarnaast vraagt Traefik automatisch TLS-certificaten aan bij Let's Encrypt en vernieuwt het die ook zelf.</p>
         <h4>Motivatie</h4>
         <p>Ik wil al mijn diensten via één domein en één open poort aanbieden, met HTTPS, zonder voor elke dienst apart certificaten te beheren. Ik koos voor Traefik omdat we het in de les gezien hebben en omdat het zijn configuratie rechtstreeks uit Docker-labels leest. Een nieuwe dienst toevoegen is daardoor een paar regels in <code>docker-compose.yml</code>, zonder een apart configuratiebestand aan te passen.</p>
-        <p>Nginx Proxy Manager werkt via een webinterface. Dan staat de configuratie in een database in plaats van in Git, en dat botst met de eis dat alles reproduceerbaar in versiebeheer staat. Caddy is ook eenvoudig, maar mist de automatische ontdekking van containers zonder extra plugin.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
           <li><strong>Configuratie via <code>command:</code>-flags</strong> in plaats van een <code>traefik.yml</code>. Zo kan ik variabelen uit <code>.env</code> gebruiken, zoals <code>${ACME_EMAIL}</code>. Traefik kan zelf geen variabelen invullen in zijn configuratiebestand.</li>
@@ -91,7 +90,7 @@
         <h4>Algemeen doel</h4>
         <p>Authelia is een identity provider die voor al mijn diensten de login regelt. Traefik vraagt bij elke aanvraag aan Authelia of de bezoeker ingelogd is (forwardAuth). Zo niet, dan stuurt Traefik de bezoeker door naar het loginportaal op <code>auth.</code>. Na het inloggen geldt de sessie voor alle subdomeinen: single sign-on.</p>
         <h4>Motivatie</h4>
-        <p>Mijn diensten bevatten persoonlijke gegevens: recepten, de status van mijn server en het beheer van Traefik. Elke dienst heeft een eigen login, maar die zijn niet allemaal even sterk, en sommige diensten, zoals de robot-tool en Homepage, hebben er geen. Met Authelia staat er één degelijke loginlaag voor alles, met bescherming tegen brute force en de mogelijkheid tot tweestapsverificatie. Authentik kan meer (OIDC, LDAP, een uitgebreid beheerpaneel), maar heeft een eigen PostgreSQL en Redis nodig. Authelia is één lichte container waarvan de configuratie volledig in een YAML-bestand in Git staat.</p>
+        <p>Mijn diensten bevatten persoonlijke gegevens: recepten, de status van mijn server en het beheer van Traefik. Elke dienst heeft een eigen login, maar die zijn niet allemaal even sterk, en sommige diensten, zoals de robot-tool en Homepage, hebben er geen. Met Authelia staat er één degelijke loginlaag voor alles, met bescherming tegen brute force en de mogelijkheid tot tweestapsverificatie.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
           <li><strong>Toegangsregels</strong> (<code>access_control</code>): de standaard is <code>deny</code>. Publiek (<code>bypass</code>) is enkel wat geen gevoelige informatie bevat: de infopagina, de robot-tool en de publieke statuspagina van Uptime Kuma (<code>/status/selfhost</code> met zijn API en afbeeldingen). Het beheer van Uptime Kuma werkt via <code>/socket.io/</code> en blijft dus afgeschermd. <code>traefik.</code> vereist de groep <code>admins</code>. Homepage, Mealie en het beheer van Uptime Kuma vereisen een login.</li>
@@ -144,7 +143,7 @@
         <h4>Algemeen doel</h4>
         <p>Mealie is een receptenbeheerder en maaltijdplanner. Je importeert recepten via een URL of voert ze zelf in. Daarna plan je ze in op een weekkalender, en Mealie maakt er automatisch een boodschappenlijst van. PostgreSQL is de database waarin Mealie alle recepten en plannen bewaart.</p>
         <h4>Motivatie</h4>
-        <p>Ik volg een eetschema met mealprep, en mijn recepten stonden verspreid over pdf's, screenshots en bladwijzers. Met Mealie staan ze op één plek, plan ik mijn week en heb ik in de winkel mijn boodschappenlijst op mijn gsm. Tandoor is een vergelijkbaar alternatief, maar uitgebreider en zwaarder dan ik nodig heb. Mealie is eenvoudiger en heeft een goede API, waarmee ik mijn bestaande recepten in één keer kon importeren.</p>
+        <p>Ik volg een eetschema met mealprep, en mijn recepten stonden verspreid over pdf's, screenshots en bladwijzers. Met Mealie staan ze op één plek, plan ik mijn week en heb ik in de winkel mijn boodschappenlijst op mijn gsm.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
           <li><strong>PostgreSQL in plaats van de standaard SQLite</strong>. De data zit zo in een echte database die ik apart kan dumpen voor backups, en fuzzy search werkt enkel met Postgres.</li>
@@ -163,7 +162,7 @@
         <h4>Algemeen doel</h4>
         <p>Homepage is een startpagina voor al mijn diensten. Elke dienst krijgt een tegel met een link, de status van zijn container en waar mogelijk live gegevens, zoals het aantal recepten in Mealie of hoeveel monitors in Uptime Kuma online zijn. Bovenaan staan het CPU-, RAM- en schijfgebruik van de server.</p>
         <h4>Motivatie</h4>
-        <p>Met zes webdiensten op aparte subdomeinen wil ik niet elke URL moeten onthouden. Ik stel <code>home.</code> in als startpagina van mijn browser. Zo zie ik in één oogopslag of alles draait en zit alles één klik verder. Ik koos Homepage boven Homarr en Dashy omdat de volledige configuratie in YAML-bestanden zit die ik in Git kan bewaren. Homarr en Dashy bewaren hun instellingen grotendeels via de webinterface.</p>
+        <p>Met zes webdiensten op aparte subdomeinen wil ik niet elke URL moeten onthouden. Ik stel <code>home.</code> in als startpagina van mijn browser. Zo zie ik in één oogopslag of alles draait en zit alles één klik verder.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
           <li>De configuratie staat in <code>homepage/config/</code> en wordt <strong>read-only</strong> gemount. Logs gaan daarom naar stdout (<code>LOG_TARGETS=stdout</code>) in plaats van naar een bestand.</li>
@@ -179,7 +178,7 @@
         <h4>Algemeen doel</h4>
         <p>Uptime Kuma controleert op vaste tijdstippen of mijn diensten bereikbaar zijn en houdt de geschiedenis bij. Het toont een publieke statuspagina en kan een melding sturen als iets uitvalt.</p>
         <h4>Motivatie</h4>
-        <p>Mijn server is een laptop thuis, met een tunnel via een VPS. Er kan dus van alles misgaan: stroom, internet, de tunnel of een container. Zonder monitoring merk ik dat pas als ik zelf iets probeer te openen. Uptime Kuma is eenvoudig, draait als één container en heeft een duidelijke statuspagina. Prometheus en Grafana kunnen veel meer, maar zijn zwaar en ingewikkeld voor een handvol diensten.</p>
+        <p>Mijn server is een laptop thuis, met een tunnel via een VPS. Er kan dus van alles misgaan: stroom, internet, de tunnel of een container. Zonder monitoring merk ik dat pas als ik zelf iets probeer te openen.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
           <li>Ik gebruik de <code>-slim</code>-variant van het image. Die bevat geen ingebouwde MariaDB of Chromium, wat ik niet nodig heb met de standaard SQLite-database. Het image is daardoor een stuk kleiner.</li>
