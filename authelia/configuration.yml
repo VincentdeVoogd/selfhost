@@ -61,6 +61,12 @@ session:
     - domain: '{{ env "DOMAIN" }}'
       authelia_url: 'https://auth.{{ env "DOMAIN" }}'
       default_redirection_url: 'https://home.{{ env "DOMAIN" }}'
+  # Sessies in Redis i.p.v. in het geheugen van Authelia: je blijft ingelogd
+  # als Authelia herstart (bv. bij een automatische deploy).
+  # Wachtwoord via AUTHELIA_SESSION_REDIS_PASSWORD_FILE.
+  redis:
+    host: 'authelia-redis'
+    port: 6379
 
 regulation:                # bescherming tegen brute force
   max_retries: 5

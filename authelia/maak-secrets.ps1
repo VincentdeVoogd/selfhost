@@ -50,6 +50,19 @@ if (Test-Path $envfile) {
     }
 } else { Write-Host 'Let op: geen .env gevonden; maak eerst .env aan en draai dit script opnieuw.' }
 
+# Redis-wachtwoord: Redis krijgt het uit .env, Authelia uit secrets\redis_password
+if (Test-Path $envfile) {
+    $regel = Get-Content $envfile | Where-Object { $_ -match '^AUTHELIA_REDIS_PASSWORD=.+' } | Select-Object -Last 1
+    if ($regel) { $rpw = $regel -replace '^AUTHELIA_REDIS_PASSWORD=', '' } else {
+        $rpw = -join ((New-Secret).ToCharArray() | Where-Object { $_ -match '[A-Za-z0-9]' })
+        $rest = Get-Content $envfile | Where-Object { $_ -notmatch '^AUTHELIA_REDIS_PASSWORD=' }
+        [IO.File]::WriteAllLines($envfile, @($rest + "AUTHELIA_REDIS_PASSWORD=$rpw"))
+        Write-Host 'Aangemaakt: AUTHELIA_REDIS_PASSWORD in .env'
+    }
+    [IO.File]::WriteAllText((Join-Path $dir 'redis_password'), $rpw)
+    Write-Host 'Bijgewerkt: redis_password (zelfde als in .env)'
+}
+
 $users = Join-Path $dir 'users_database.yml'
 if (Test-Path $users) {
     Write-Host 'Bestaat al: users_database.yml'

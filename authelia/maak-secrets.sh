@@ -41,6 +41,19 @@ else
   echo "Let op: geen .env gevonden; maak eerst .env aan en draai dit script opnieuw."
 fi
 
+# Redis-wachtwoord: Redis krijgt het uit .env, Authelia uit secrets/redis_password
+if [[ -f "$envfile" ]]; then
+  rpw="$(grep -E '^AUTHELIA_REDIS_PASSWORD=' "$envfile" | tail -n1 | cut -d= -f2- || true)"
+  if [[ -z "$rpw" ]]; then
+    rpw="$(willekeurig)"
+    sed -i '/^AUTHELIA_REDIS_PASSWORD=/d' "$envfile"
+    echo "AUTHELIA_REDIS_PASSWORD=$rpw" >> "$envfile"
+    echo "Aangemaakt: AUTHELIA_REDIS_PASSWORD in .env"
+  fi
+  printf '%s' "$rpw" > "$dir/redis_password"; chmod 600 "$dir/redis_password"
+  echo "Bijgewerkt: redis_password (zelfde als in .env)"
+fi
+
 users="$dir/users_database.yml"
 if [[ -f "$users" ]]; then
   echo "Bestaat al: users_database.yml"

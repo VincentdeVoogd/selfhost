@@ -250,12 +250,17 @@ services:
       AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE: /secrets/storage_encryption_key
       AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE: /secrets/jwt_secret
       AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE: /secrets/oidc_hmac_secret
+      AUTHELIA_SESSION_REDIS_PASSWORD_FILE: /secrets/redis_password
     volumes:
       - ./authelia/configuration.yml:/config/configuration.yml:ro
       - ./authelia/secrets:/secrets:ro   # aangemaakt met authelia/maak-secrets.ps1, niet in Git
-      - authelia-data:/data              # sessies/2FA (SQLite) + meldingen
+      - authelia-data:/data              # 2FA/toestemmingen (SQLite) + meldingen
+    depends_on:
+      authelia-redis:
+        condition: service_healthy
     networks:
       - proxy
+      - authelia-internal   # enkel om met Redis te praten
     security_opt:
       - no-new-privileges:true
     labels:
@@ -263,6 +268,26 @@ services:
       - traefik.http.routers.auth.rule=Host(`auth.${DOMAIN}`)
       - traefik.http.routers.auth.entrypoints=websecure
       - traefik.http.services.auth.loadbalancer.server.port=9091
+
+  # Sessie-opslag voor Authelia. Enkel bereikbaar voor Authelia (intern netwerk).
+  authelia-redis:
+    image: redis:8.2-alpine
+    container_name: authelia-redis
+    restart: unless-stopped
+    command: ["redis-server", "--requirepass", "${AUTHELIA_REDIS_PASSWORD:?AUTHELIA_REDIS_PASSWORD ontbreekt in .env (draai authelia/maak-secrets.sh)}", "--appendonly", "yes"]
+    environment:
+      REDISCLI_AUTH: ${AUTHELIA_REDIS_PASSWORD:-}   # voor de healthcheck
+    volumes:
+      - authelia-redis:/data   # sessies overleven ook een herstart van Redis
+    networks:
+      - authelia-internal
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
 
   # Eenmalige container die de recepten uit mealie-seed/ in Mealie zet.
   # Start enkel met: docker compose --profile seed run --rm mealie-seed
@@ -293,6 +318,8 @@ networks:
     internal: true  # geen verbinding met de buitenwereld
   socket:
     internal: true  # enkel socket-proxy, Traefik en Homepage
+  authelia-internal:
+    internal: true  # enkel Authelia en Redis
 
 volumes:
   traefik-certs:
@@ -300,3 +327,4 @@ volumes:
   mealie-db:
   uptime-kuma-data:
   authelia-data:
+  authelia-redis:

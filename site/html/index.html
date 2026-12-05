@@ -57,6 +57,7 @@
           <tr><td>home.</td><td>Homepage (dashboard)</td><td class="ok">online</td></tr>
           <tr><td>status.</td><td>Uptime Kuma (monitoring)</td><td class="ok">online</td></tr>
           <tr><td>—</td><td>Socket-proxy (intern)</td><td class="ok">online</td></tr>
+          <tr><td>—</td><td>Redis (sessies Authelia, intern)</td><td class="ok">online</td></tr>
           <tr><td>auth.</td><td>Authelia (single sign-on)</td><td class="ok">online</td></tr>
           <tr><td>—</td><td>Backups</td><td class="todo">gepland</td></tr>
         </tbody>
@@ -98,6 +99,7 @@
           <li>Het domein staat niet in de configuratie. Het wordt ingevuld via de template-filter (<code>X_AUTHELIA_CONFIG_FILTERS=template</code> met <code>{{ env "DOMAIN" }}</code>), zodat dezelfde configuratie lokaal en op de server werkt.</li>
           <li><strong>Sessie</strong>: de cookie geldt voor het hele domein. Je wordt na 2 uur inactiviteit uitgelogd, of na 12 uur in totaal. Met "onthoud mij" blijf je 1 maand ingelogd.</li>
           <li><strong>Brute force</strong> (<code>regulation</code>): wie 5 keer fout inlogt binnen 10 minuten, wordt 15 minuten geblokkeerd.</li>
+          <li><strong>Sessies in Redis</strong> (container <code>authelia-redis</code>): Authelia bewaart wie ingelogd is niet in zijn eigen geheugen, maar in Redis. Herstart Authelia, bijvoorbeeld bij een automatische deploy, dan blijft iedereen ingelogd. Redis zit enkel op het interne netwerk <code>authelia-internal</code>, vraagt een wachtwoord (<code>AUTHELIA_REDIS_PASSWORD</code>, aangemaakt door <code>maak-secrets.sh</code>) en schrijft naar een volume (<code>--appendonly yes</code>), zodat sessies ook een herstart van Redis zelf overleven.</li>
           <li><strong>Opslag</strong>: SQLite in het volume <code>authelia-data</code>, versleuteld met de storage-key. Er is geen mailserver, dus meldingen zoals de code om 2FA te registreren komen in <code>/data/notification.txt</code>. Wachtwoord resetten via de webinterface staat uit.</li>
           <li>De middleware staat in de labels als <code>${AUTH_MIDDLEWARE:-authelia@file}</code>. Standaard is dat Authelia. Om lokaal te testen zonder vertrouwde certificaten kan je in <code>.env</code> <code>AUTH_MIDDLEWARE=security-headers@file</code> zetten, een middleware die toch al actief is. Dan valt de login weg. Op de server blijft die variabele leeg.</li>
           <li><strong>Twee manieren van single sign-on.</strong> Diensten zonder eigen login (Homepage, de robot-tool, het Traefik-dashboard) zitten achter <em>forwardAuth</em>: Traefik vraagt bij elke aanvraag aan Authelia of je ingelogd bent. Mealie heeft wel een eigen gebruikerssysteem. Daarvoor is Authelia ook een <strong>OpenID Connect-provider</strong>: Mealie stuurt je naar Authelia, en na het inloggen maakt Mealie zelf de gebruiker aan op basis van de gegevens die Authelia doorgeeft. Leden van de groep <code>admins</code> worden beheerder. Zo heb ik voor alles één account. Bij Uptime Kuma, dat geen OIDC ondersteunt, staat de eigen login uit, omdat Authelia er al voor staat.</li>
