@@ -28,8 +28,22 @@ authentication_backend:
 access_control:
   default_policy: deny     # alles wat hieronder niet expliciet toegelaten is, wordt geweigerd
   rules:
-    # De infopagina is documentatie voor de lezer: publiek.
-    - domain: 'info.{{ env "DOMAIN" }}'
+    # Publiek, zonder gevoelige informatie:
+    # - de infopagina (documentatie voor de lezer)
+    # - de robot-tool (eigen app, geen persoonlijke data)
+    - domain:
+        - 'info.{{ env "DOMAIN" }}'
+        - 'robot.{{ env "DOMAIN" }}'
+      policy: bypass
+    # - enkel de publieke statuspagina van Uptime Kuma; het beheer (dat via
+    #   /socket.io/ werkt) blijft achter de login.
+    - domain: 'status.{{ env "DOMAIN" }}'
+      resources:
+        - '^/status/selfhost([/?].*)?$'
+        - '^/api/status-page/(heartbeat/)?selfhost([/?].*)?$'
+        - '^/assets/.*$'
+        - '^/upload/.*$'
+        - '^/(icon\.svg|favicon\.ico|manifest\.json|apple-touch-icon\.png)$'
       policy: bypass
     # Beheer (Traefik-dashboard): enkel gebruikers in de groep admins.
     - domain: 'traefik.{{ env "DOMAIN" }}'
