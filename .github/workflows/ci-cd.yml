@@ -27,6 +27,7 @@ jobs:
       - name: Compose-configuratie valideren
         run: |
           cp .env.example .env
+          sed -i 's/^AUTHELIA_REDIS_PASSWORD=.*/AUTHELIA_REDIS_PASSWORD=ci-dummy/' .env
           docker compose config --quiet
 
       - name: Robot-image bouwen
