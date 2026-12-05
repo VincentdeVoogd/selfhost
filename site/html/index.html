@@ -117,6 +117,7 @@
         <ul>
           <li>Image <code>nginxinc/nginx-unprivileged</code>, luistert op poort 8080. Een gewone gebruiker mag geen poort onder 1024 openen.</li>
           <li><code>read_only: true</code> met enkel een <code>tmpfs</code> op <code>/tmp</code>: de container kan zijn eigen bestanden niet wijzigen. De HTML en de configuratie zijn read-only gemount vanuit de repo (<code>site/</code>).</li>
+          <li>Het kale domein (<code>${DOMAIN}</code>) heeft een eigen router met een <code>redirectregex</code>-middleware die doorstuurt naar <code>https://info.${DOMAIN}/</code>. Wie gewoon het domein intikt, komt dus meteen op deze pagina terecht.</li>
           <li><code>site/nginx.conf</code> verbergt de nginx-versie (<code>server_tokens off</code>) en zet een strikte Content-Security-Policy. De pagina laadt niets van externe bronnen.</li>
           <li>De healthcheck gebruikt <code>127.0.0.1</code> in plaats van <code>localhost</code>. In Alpine verwijst <code>localhost</code> eerst naar IPv6, terwijl nginx enkel op IPv4 luistert. De container werd daardoor als <em>unhealthy</em> gemarkeerd, en Traefik negeert zulke containers.</li>
         </ul>

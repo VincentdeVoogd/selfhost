@@ -108,6 +108,13 @@ services:
       - traefik.http.routers.info.rule=Host(`info.${DOMAIN}`)
       - traefik.http.routers.info.entrypoints=websecure
       - traefik.http.services.info.loadbalancer.server.port=8080
+      # Het kale domein (vincent.devoogd.be) stuurt door naar de infopagina
+      - traefik.http.routers.root.rule=Host(`${DOMAIN}`)
+      - traefik.http.routers.root.entrypoints=websecure
+      - traefik.http.routers.root.service=info
+      - traefik.http.routers.root.middlewares=naar-info
+      - traefik.http.middlewares.naar-info.redirectregex.regex=^https?://[^/]+/?.*
+      - traefik.http.middlewares.naar-info.redirectregex.replacement=https://info.${DOMAIN}/
 
   mealie:
     image: ghcr.io/mealie-recipes/mealie:v3.31.0
