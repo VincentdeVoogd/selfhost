@@ -331,21 +331,25 @@ cp traefik/dynamic/tls-lokaal.yml.example traefik/dynamic/tls-lokaal.yml</pre>
       <h3>Server eenmalig klaarzetten voor de pipeline</h3>
       <ol>
         <li>Docker installeren en de deploymap aanmaken:
-          <pre>sudo mkdir -p /opt/selfhost && sudo chown $USER /opt/selfhost</pre></li>
-        <li>Een <strong>deploy key</strong> aanmaken, zodat de server de private repo mag lezen:
-          <pre>ssh-keygen -t ed25519 -f ~/.ssh/selfhost_deploy -N ""
-cat ~/.ssh/selfhost_deploy.pub</pre>
-          Voeg de publieke sleutel toe in GitHub via <em>Settings → Deploy keys</em>, met enkel leesrechten. Clone daarna met die sleutel:
-          <pre>GIT_SSH_COMMAND="ssh -i ~/.ssh/selfhost_deploy" \
-  git clone git@github.com:VincentdeVoogd/selfhost.git /opt/selfhost
-cd /opt/selfhost && git config core.sshCommand "ssh -i ~/.ssh/selfhost_deploy"</pre></li>
-        <li>In <code>/opt/selfhost</code> een <code>.env</code> aanmaken, zoals in de stappen hierboven.</li>
-        <li>De <strong>self-hosted runner</strong> installeren via <em>Settings → Actions → Runners → New self-hosted runner</em> (Linux). Volg de commando's die GitHub toont, en geef bij <code>./config.sh</code> het label mee met <code>--labels selfhost</code>. Installeer de runner als service:
-          <pre>sudo ./svc.sh install && sudo ./svc.sh start</pre>
-          De gebruiker van de runner moet lid zijn van de groep <code>docker</code> en eigenaar zijn van <code>/opt/selfhost</code>.</li>
+          <pre>sudo mkdir -p /opt/selfhost</pre></li>
+        <li>Een aparte gebruiker <strong><code>deploy</code></strong> aanmaken voor de runner. Die heeft geen wachtwoord en geen sudo, en kan niet aan mijn persoonlijke bestanden. Hij krijgt enkel toegang tot Docker:
+          <pre>sudo adduser --system --group --home /home/deploy --shell /bin/bash deploy
+sudo usermod -aG docker deploy
+sudo chown deploy:deploy /opt/selfhost</pre></li>
+        <li>Een <strong>deploy key</strong> aanmaken als <code>deploy</code>, zodat de server de private repo mag lezen:
+          <pre>sudo -u deploy ssh-keygen -t ed25519 -f /home/deploy/.ssh/selfhost_deploy -N ""
+sudo cat /home/deploy/.ssh/selfhost_deploy.pub</pre>
+          Voeg de publieke sleutel toe in GitHub via <em>Settings → Deploy keys</em>, met enkel leesrechten. Clone daarna als <code>deploy</code> met die sleutel:
+          <pre>sudo -u deploy bash -c 'ssh-keyscan github.com >> ~/.ssh/known_hosts
+  GIT_SSH_COMMAND="ssh -i ~/.ssh/selfhost_deploy" \
+    git clone git@github.com:VincentdeVoogd/selfhost.git /opt/selfhost
+  cd /opt/selfhost && git config core.sshCommand "ssh -i ~/.ssh/selfhost_deploy"'</pre></li>
+        <li>In <code>/opt/selfhost</code> een <code>.env</code> aanmaken, zoals in de stappen hierboven (als <code>deploy</code>, bv. met <code>sudo -u deploy nano /opt/selfhost/.env</code>).</li>
+        <li>De <strong>self-hosted runner</strong> installeren via <em>Settings → Actions → Runners → New self-hosted runner</em> (Linux). Voer de commando's die GitHub toont uit als <code>deploy</code>, in <code>/home/deploy/actions-runner</code>, en geef bij <code>./config.sh</code> het label mee met <code>--labels selfhost</code>. Installeer de runner als service onder die gebruiker:
+          <pre>sudo bash -c 'cd /home/deploy/actions-runner && ./svc.sh install deploy && ./svc.sh start'</pre></li>
         <li>In GitHub, bij <em>Settings → Secrets and variables → Actions → Variables</em>, de variabele <code>DEPLOY_ENABLED</code> op <code>true</code> zetten. Gebruik je een andere map dan <code>/opt/selfhost</code>, zet dan ook <code>DEPLOY_DIR</code>. Zolang <code>DEPLOY_ENABLED</code> niet bestaat, draait enkel de testjob.</li>
       </ol>
-      <p class="note">Let op: lid zijn van de groep <code>docker</code> komt neer op root-rechten. Daarom draait de runner enkel op deze specifieke server, voor deze private repo, en nooit voor pull requests.</p>
+      <p class="note">Let op: lid zijn van de groep <code>docker</code> komt neer op root-rechten. Daarom draait de runner als aparte gebruiker <code>deploy</code> zonder sudo en zonder toegang tot mijn persoonlijke bestanden, enkel op deze server, voor deze private repo, en nooit voor pull requests. Een volgende stap zou <em>rootless Docker</em> zijn.</p>
     </section>
 
     <section id="beveiliging">
