@@ -53,6 +53,40 @@ regulation:                # bescherming tegen brute force
   find_time: 10m
   ban_time: 15m
 
+# OpenID Connect: Authelia als identity provider voor diensten die OIDC ondersteunen
+# (Mealie). Zo is er maar één account: dat van Authelia.
+identity_providers:
+  oidc:
+    # hmac_secret komt uit AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE
+    jwks:
+      - key_id: 'main'
+        algorithm: 'RS256'
+        use: 'sig'
+        key: {{ secret "/secrets/oidc_jwks.key" | mindent 10 "|" | msquote }}
+    clients:
+      - client_id: 'mealie'
+        client_name: 'Mealie'
+        # pbkdf2-hash van MEALIE_OIDC_CLIENT_SECRET uit .env
+        client_secret: {{ secret "/secrets/oidc_mealie_secret.digest" | msquote }}
+        public: false
+        authorization_policy: 'one_factor'
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        redirect_uris:
+          - 'https://recepten.{{ env "DOMAIN" }}/login'
+        scopes:
+          - 'openid'
+          - 'email'
+          - 'profile'
+          - 'groups'
+        response_types:
+          - 'code'
+        grant_types:
+          - 'authorization_code'
+        access_token_signed_response_alg: 'none'
+        userinfo_signed_response_alg: 'none'
+        token_endpoint_auth_method: 'client_secret_basic'
+
 storage:
   local:
     path: /data/db.sqlite3
