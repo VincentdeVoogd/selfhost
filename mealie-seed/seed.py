@@ -88,7 +88,13 @@ def lijst():
     return {r["name"]: r for r in api("/api/recipes?page=1&perPage=1000")["items"]}
 
 
-bestaand = lijst()
+try:
+    bestaand = lijst()
+except urllib.error.HTTPError as e:
+    if e.code in (401, 403):
+        sys.exit("Mealie weigert het token (HTTP %d). Controleer MEALIE_API_KEY in .env "
+                 "of maak een nieuw token aan (Profiel > API Tokens)." % e.code)
+    raise
 nieuw = 0
 for r in RECEPTEN:
     if r["name"] in bestaand:
