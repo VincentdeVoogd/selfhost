@@ -4,12 +4,10 @@
     cpu: true
     memory: true
     disk: /
+    uptime: true
 - datetime:
     locale: nl-BE
-    text_size: xl
+    text_size: md
     format:
       dateStyle: full
       timeStyle: short
-- search:
-    provider: duckduckgo
-    target: _blank

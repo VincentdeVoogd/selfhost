@@ -1,7 +1,7 @@
 # Tegels per dienst. {{HOMEPAGE_VAR_*}} komt uit omgevingsvariabelen (zie docker-compose.yml).
 # server: docker = containerstatus via de socket-proxy (zie docker.yaml).
 
-- Mijn diensten:
+- Overzicht:
     - Recepten:
         href: https://recepten.{{HOMEPAGE_VAR_DOMAIN}}
         description: Mealie – recepten, weekmenu en boodschappenlijst
@@ -13,22 +13,9 @@
           url: http://mealie:9000
           key: "{{HOMEPAGE_VAR_MEALIE_KEY}}"
           version: 2
-    - Robot-tool:
-        href: https://robot.{{HOMEPAGE_VAR_DOMAIN}}
-        description: Eigen Flask-app – robotcode schrijven en simuleren
-        icon: mdi-robot-outline
-        server: docker
-        container: robot-app
-
-- Project:
-    - Infopagina:
-        href: https://info.{{HOMEPAGE_VAR_DOMAIN}}
-        description: Uitleg over de setup, diensten en deployment
-        icon: mdi-information-outline
-        server: docker
-        container: info
+          fields: ["recipes", "users", "tags"]
     - Status:
-        href: https://status.{{HOMEPAGE_VAR_DOMAIN}}
+        href: https://status.{{HOMEPAGE_VAR_DOMAIN}}/status/selfhost
         description: Uptime Kuma – is alles online?
         icon: uptime-kuma.png
         server: docker
@@ -38,26 +25,44 @@
           url: http://uptime-kuma:3001
           slug: selfhost
 
+- Apps:
+    - Robot-tool:
+        href: https://robot.{{HOMEPAGE_VAR_DOMAIN}}
+        description: Eigen Flask-app – robotcode schrijven en simuleren
+        icon: mdi-robot-outline
+        server: docker
+        container: robot-app
+    - Infopagina:
+        href: https://info.{{HOMEPAGE_VAR_DOMAIN}}
+        description: Uitleg over de setup, diensten en deployment
+        icon: mdi-information-outline
+        server: docker
+        container: info
+
 - Beheer:
     - Authelia:
         href: https://auth.{{HOMEPAGE_VAR_DOMAIN}}
-        description: Login voor alle diensten (single sign-on)
+        description: Login (single sign-on)
         icon: authelia.png
         server: docker
         container: authelia
     - Traefik:
         href: https://traefik.{{HOMEPAGE_VAR_DOMAIN}}
-        description: Reverse proxy-dashboard
+        description: Reverse proxy
         icon: traefik.png
         server: docker
         container: traefik
+    - Uptime Kuma:
+        href: https://status.{{HOMEPAGE_VAR_DOMAIN}}
+        description: Monitors beheren
+        icon: uptime-kuma.png
     - Mealie-database:
-        description: PostgreSQL (enkel intern bereikbaar)
+        description: PostgreSQL (enkel intern)
         icon: postgres.png
         server: docker
         container: mealie-db
     - Socket-proxy:
-        description: Read-only toegang tot Docker voor Traefik en dit dashboard
+        description: Read-only Docker-API
         icon: docker.png
         server: docker
         container: socket-proxy

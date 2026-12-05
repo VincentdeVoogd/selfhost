@@ -1,10 +1,12 @@
-- Project:
+- Links:
     - GitHub-repo:
         - icon: github.png
           href: https://github.com/VincentdeVoogd/selfhost
+          description: Configuratie en code
     - CI/CD-pipeline:
         - icon: mdi-rocket-launch-outline
           href: https://github.com/VincentdeVoogd/selfhost/actions
+          description: GitHub Actions
 - Documentatie:
     - Traefik:
         - icon: traefik.png
