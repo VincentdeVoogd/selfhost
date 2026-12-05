@@ -1,0 +1,25 @@
+# Enkel publieke diensten, zonder Docker-status of API-sleutels.
+
+- Ontdek:
+    - Recepten:
+        href: https://recepten.{{HOMEPAGE_VAR_DOMAIN}}/g/home
+        description: Mijn recepten (Mealie) – vrij te bekijken
+        icon: mealie.png
+    - Robot-tool:
+        href: https://robot.{{HOMEPAGE_VAR_DOMAIN}}
+        description: Eigen Flask-app – schrijf code en zie de robot bewegen
+        icon: mdi-robot-outline
+
+- Over deze setup:
+    - Status:
+        href: https://status.{{HOMEPAGE_VAR_DOMAIN}}/status/selfhost
+        description: Is alles online?
+        icon: uptime-kuma.png
+        widget:
+          type: uptimekuma
+          url: http://uptime-kuma:3001
+          slug: selfhost
+    - Hoe werkt het?:
+        href: https://info.{{HOMEPAGE_VAR_DOMAIN}}
+        description: Uitleg over de diensten, de beveiliging en de deployment
+        icon: mdi-information-outline

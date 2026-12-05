@@ -1,5 +1,5 @@
 # Algemene instellingen van het dashboard (https://gethomepage.dev/configs/settings/)
-title: Vincent's selfhost
+title: Vincent's selfhost – beheer
 language: nl
 theme: dark
 color: slate
@@ -12,7 +12,7 @@ layout:
     columns: 2
   Apps:
     style: row
-    columns: 2
+    columns: 3
   Beheer:
     style: row
     columns: 4

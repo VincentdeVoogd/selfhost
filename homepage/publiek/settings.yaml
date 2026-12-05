@@ -1,0 +1,16 @@
+# Publieke startpagina voor bezoekers (home.). Het beheerdashboard staat op beheer.
+title: Vincent's selfhost
+language: nl
+theme: dark
+color: slate
+headerStyle: clean
+hideVersion: true
+useEqualHeights: true
+disableUpdateCheck: true
+layout:
+  Ontdek:
+    style: row
+    columns: 2
+  Over deze setup:
+    style: row
+    columns: 2

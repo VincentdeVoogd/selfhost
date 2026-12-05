@@ -1,4 +1,4 @@
-# Tegels per dienst. {{HOMEPAGE_VAR_*}} komt uit omgevingsvariabelen (zie docker-compose.yml).
+# Beheerdashboard (beheer.). Tegels per dienst. {{HOMEPAGE_VAR_*}} komt uit omgevingsvariabelen (zie docker-compose.yml).
 # server: docker = containerstatus via de socket-proxy (zie docker.yaml).
 
 - Overzicht:
@@ -32,6 +32,12 @@
         icon: mdi-robot-outline
         server: docker
         container: robot-app
+    - Publieke startpagina:
+        href: https://home.{{HOMEPAGE_VAR_DOMAIN}}
+        description: Wat bezoekers zien (zonder login)
+        icon: mdi-earth
+        server: docker
+        container: homepage-publiek
     - Infopagina:
         href: https://info.{{HOMEPAGE_VAR_DOMAIN}}
         description: Uitleg over de setup, diensten en deployment

@@ -31,9 +31,22 @@ access_control:
     # Publiek, zonder gevoelige informatie:
     # - de infopagina (documentatie voor de lezer)
     # - de robot-tool (eigen app, geen persoonlijke data)
+    # - de publieke startpagina
     - domain:
         - 'info.{{ env "DOMAIN" }}'
         - 'robot.{{ env "DOMAIN" }}'
+        - 'home.{{ env "DOMAIN" }}'      # publieke startpagina (het beheer staat op beheer.)
+      policy: bypass
+    # - de publieke recepten in Mealie (/g/home) en wat die pagina nodig heeft.
+    #   De rest van Mealie (beheer, API, inloggen) blijft achter de login.
+    - domain: 'recepten.{{ env "DOMAIN" }}'
+      resources:
+        - '^/g/[a-z0-9-]+([/?].*)?$'
+        - '^/_nuxt/.*$'
+        - '^/api/explore/.*$'
+        - '^/api/media/recipes/.*$'
+        - '^/api/app/about([/?].*)?$'
+        - '^/(favicon\.ico|sw\.js|manifest\.webmanifest|icons/.*)$'
       policy: bypass
     # - enkel de publieke statuspagina van Uptime Kuma; het beheer (dat via
     #   /socket.io/ werkt) blijft achter de login.
@@ -65,7 +78,7 @@ session:
   cookies:
     - domain: '{{ env "DOMAIN" }}'
       authelia_url: 'https://auth.{{ env "DOMAIN" }}'
-      default_redirection_url: 'https://home.{{ env "DOMAIN" }}'
+      default_redirection_url: 'https://beheer.{{ env "DOMAIN" }}'
   # Sessies in Redis i.p.v. in het geheugen van Authelia: je blijft ingelogd
   # als Authelia herstart (bv. bij een automatische deploy).
   # Wachtwoord via AUTHELIA_SESSION_REDIS_PASSWORD_FILE.

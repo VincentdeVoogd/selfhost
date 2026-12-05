@@ -1,0 +1,5 @@
+- Beheer:
+    - Inloggen:
+        - icon: mdi-lock-outline
+          href: https://beheer.{{HOMEPAGE_VAR_DOMAIN}}
+          description: Enkel voor de beheerder

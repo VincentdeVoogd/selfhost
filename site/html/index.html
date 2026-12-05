@@ -33,7 +33,7 @@
               │ netwerk: proxy
       ┌──────┬────────┼─────────┬──────────┬──────────┐
       ▼      ▼        ▼         ▼          ▼          ▼
-   home.   info.   robot.   recepten.   status.   traefik.
+  beheer.  info.   robot.   recepten.   status.   traefik.
  (Homepage)(deze  (Flask-   (Mealie)   (Uptime   (dashboard)
       │    pagina)  app)        │        Kuma)
       │                         │ netwerk: mealie-internal (internal)
@@ -44,6 +44,9 @@
  socket-proxy ──▶ Docker-socket (enkel lezen)
    ▲
    └── ook Traefik ontdekt containers via de socket-proxy
+
+ home. (publieke Homepage) hangt ook aan proxy, maar heeft geen
+ toegang tot de socket-proxy en geen API-sleutels.
       </pre>
       <table>
         <thead>
@@ -54,7 +57,8 @@
           <tr><td>info.</td><td>nginx (deze pagina)</td><td class="ok">online</td></tr>
           <tr><td>robot.</td><td>Robot-programmeertool (eigen applicatie)</td><td class="ok">online</td></tr>
           <tr><td>recepten.</td><td>Mealie + PostgreSQL</td><td class="ok">online</td></tr>
-          <tr><td>home.</td><td>Homepage (dashboard)</td><td class="ok">online</td></tr>
+          <tr><td>home.</td><td>Homepage: publieke startpagina voor bezoekers</td><td class="ok">online</td></tr>
+          <tr><td>beheer.</td><td>Homepage: beheerdashboard (login)</td><td class="ok">online</td></tr>
           <tr><td>status.</td><td>Uptime Kuma (monitoring)</td><td class="ok">online</td></tr>
           <tr><td>—</td><td>Socket-proxy (intern)</td><td class="ok">online</td></tr>
           <tr><td>—</td><td>Redis (sessies Authelia, intern)</td><td class="ok">online</td></tr>
@@ -94,7 +98,7 @@
         <p>Mijn diensten bevatten persoonlijke gegevens: recepten, de status van mijn server en het beheer van Traefik. Elke dienst heeft een eigen login, maar die zijn niet allemaal even sterk, en sommige diensten, zoals de robot-tool en Homepage, hebben er geen. Met Authelia staat er één degelijke loginlaag voor alles, met bescherming tegen brute force en de mogelijkheid tot tweestapsverificatie.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
-          <li><strong>Toegangsregels</strong> (<code>access_control</code>): de standaard is <code>deny</code>. Publiek (<code>bypass</code>) is enkel wat geen gevoelige informatie bevat: de infopagina, de robot-tool en de publieke statuspagina van Uptime Kuma (<code>/status/selfhost</code> met zijn API en afbeeldingen). Het beheer van Uptime Kuma werkt via <code>/socket.io/</code> en blijft dus afgeschermd. <code>traefik.</code> vereist de groep <code>admins</code>. Homepage, Mealie en het beheer van Uptime Kuma vereisen een login. Leden van <code>admins</code> hebben overal een <strong>tweede factor</strong> (TOTP) nodig (<code>two_factor</code>), ook bij het inloggen in Mealie via OIDC.</li>
+          <li><strong>Toegangsregels</strong> (<code>access_control</code>): de standaard is <code>deny</code>. Publiek (<code>bypass</code>) is enkel wat geen gevoelige informatie bevat: de infopagina, de publieke startpagina (<code>home.</code>), de robot-tool, de publieke recepten in Mealie (<code>/g/home</code> met de API-paden <code>/api/explore/</code> en de receptfoto's) en de publieke statuspagina van Uptime Kuma (<code>/status/selfhost</code> met zijn API en afbeeldingen). Bij Mealie blijven het beheer, de rest van de API en het inloggen achter Authelia. Het beheer van Uptime Kuma werkt via <code>/socket.io/</code> en blijft dus afgeschermd. <code>traefik.</code> vereist de groep <code>admins</code>. Het beheerdashboard (<code>beheer.</code>), de rest van Mealie en het beheer van Uptime Kuma vereisen een login. Leden van <code>admins</code> hebben overal een <strong>tweede factor</strong> (TOTP) nodig (<code>two_factor</code>), ook bij het inloggen in Mealie via OIDC.</li>
           <li><strong>Gebruikers</strong> staan in een YAML-bestand met argon2id-hashes van de wachtwoorden. Dat bestand en de drie secrets (sessie, opslag, JWT) staan in <code>authelia/secrets/</code>, dat niet in Git staat. Je maakt ze aan met <code>maak-secrets.ps1</code> of <code>maak-secrets.sh</code>, en Authelia leest ze via <code>*_FILE</code>-omgevingsvariabelen.</li>
           <li>Het domein staat niet in de configuratie. Het wordt ingevuld via de template-filter (<code>X_AUTHELIA_CONFIG_FILTERS=template</code> met <code>{{ env "DOMAIN" }}</code>), zodat dezelfde configuratie lokaal en op de server werkt.</li>
           <li><strong>Sessie</strong>: de cookie geldt voor het hele domein. Je wordt na 2 uur inactiviteit uitgelogd, of na 12 uur in totaal. Met "onthoud mij" blijf je 1 maand ingelogd.</li>
@@ -164,14 +168,19 @@
       <article>
         <h3>Homepage (dashboard)</h3>
         <h4>Algemeen doel</h4>
-        <p>Homepage is een startpagina voor al mijn diensten. Elke dienst krijgt een tegel met een link, de status van zijn container en waar mogelijk live gegevens, zoals het aantal recepten in Mealie of hoeveel monitors in Uptime Kuma online zijn. Bovenaan staan het CPU-, RAM- en schijfgebruik van de server.</p>
+        <p>Homepage is een startpagina voor al mijn diensten. Er draaien twee instanties met elk een eigen configuratie:</p>
+        <ul>
+          <li><strong><code>home.</code></strong> is de <strong>publieke startpagina</strong> voor bezoekers, zonder login. Ze bevat links naar de publieke recepten, de robot-tool, de statuspagina en deze infopagina.</li>
+          <li><strong><code>beheer.</code></strong> is mijn <strong>beheerdashboard</strong>, achter de login. Elke dienst krijgt een tegel met een link, de status van zijn container en waar mogelijk live gegevens, zoals het aantal recepten in Mealie of hoeveel monitors in Uptime Kuma online zijn. Bovenaan staan het CPU-, RAM- en schijfgebruik van de server.</li>
+        </ul>
         <h4>Motivatie</h4>
         <p>Met zes webdiensten op aparte subdomeinen wil ik niet elke URL moeten onthouden. Ik stel <code>home.</code> in als startpagina van mijn browser. Zo zie ik in één oogopslag of alles draait en zit alles één klik verder.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
-          <li>De configuratie staat in <code>homepage/config/</code> en wordt <strong>read-only</strong> gemount. Logs gaan daarom naar stdout (<code>LOG_TARGETS=stdout</code>) in plaats van naar een bestand.</li>
+          <li>Twee instanties in plaats van één, omdat Homepage per instantie maar één configuratie heeft. De publieke instantie heeft <strong>geen toegang tot de socket-proxy, geen API-sleutels en geen serverinfo</strong>: alleen links en de publieke status-API van Uptime Kuma. Wat bezoekers niet mogen zien, staat dus ook niet in haar configuratie.</li>
+          <li>De configuratie staat in <code>homepage/config/</code> (beheer) en <code>homepage/publiek/</code> (publiek), en wordt <strong>read-only</strong> gemount. Logs gaan daarom naar stdout (<code>LOG_TARGETS=stdout</code>) in plaats van naar een bestand.</li>
           <li>Het domein en de Mealie-sleutel staan niet in de YAML, maar komen uit <code>.env</code> via <code>HOMEPAGE_VAR_DOMAIN</code> en <code>HOMEPAGE_VAR_MEALIE_KEY</code>.</li>
-          <li><code>HOMEPAGE_ALLOWED_HOSTS</code> staat op <code>home.${DOMAIN}</code> en <code>homepage:3000</code>. Homepage antwoordt dus enkel op zijn eigen hostname en op de interne naam die Uptime Kuma gebruikt.</li>
+          <li><code>HOMEPAGE_ALLOWED_HOSTS</code> staat op <code>beheer.${DOMAIN}</code> en <code>homepage:3000</code> (publiek: <code>home.${DOMAIN}</code> en <code>homepage-publiek:3000</code>). Homepage antwoordt dus enkel op zijn eigen hostname en op de interne naam die Uptime Kuma gebruikt.</li>
           <li>De widgets praten intern met de diensten, via <code>http://mealie:9000</code> en <code>http://uptime-kuma:3001</code>, en dus niet via het internet.</li>
           <li>Containerstatus via de socket-proxy op het interne netwerk <code>socket</code>, nooit rechtstreeks via de Docker-socket.</li>
         </ul>
@@ -258,7 +267,7 @@ cp traefik/dynamic/tls-lokaal.yml.example traefik/dynamic/tls-lokaal.yml</pre>
           <pre>docker compose up -d --build</pre>
           Compose bouwt het image van de robot-app, haalt de andere (vastgepinde) images op, maakt de netwerken en volumes aan en start de containers in de juiste volgorde.</li>
         <li>Controleren met <code>docker compose ps</code>. Alle containers moeten <em>healthy</em> zijn.</li>
-        <li>De diensten zijn bereikbaar op <code>https://home.&lt;DOMAIN&gt;</code> (het dashboard met links naar alles), <code>info.</code>, <code>robot.</code>, <code>recepten.</code>, <code>status.</code> en <code>traefik.</code>.</li>
+        <li>De diensten zijn bereikbaar op <code>https://home.&lt;DOMAIN&gt;</code> (de publieke startpagina), <code>beheer.</code> (het beheerdashboard met links naar alles), <code>info.</code>, <code>robot.</code>, <code>recepten.</code>, <code>status.</code> en <code>traefik.</code>.</li>
         <li>Eerste configuratie:
           <ul>
             <li><strong>Mealie:</strong> log in met de standaardlogin en wijzig die meteen. Maak een API-token aan, zet het als <code>MEALIE_API_KEY</code> in <code>.env</code> en voer <code>docker compose --profile seed run --rm mealie-seed</code> uit voor de recepten.</li>

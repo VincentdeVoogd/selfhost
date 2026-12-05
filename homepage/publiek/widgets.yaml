@@ -1,0 +1,9 @@
+- greeting:
+    text_size: xl
+    text: Welkom op mijn selfhosted server
+- datetime:
+    locale: nl-BE
+    text_size: md
+    format:
+      dateStyle: full
+      timeStyle: short
