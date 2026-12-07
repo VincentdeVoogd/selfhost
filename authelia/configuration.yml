@@ -58,10 +58,17 @@ access_control:
         - '^/upload/.*$'
         - '^/(icon\.svg|favicon\.ico|manifest\.json|apple-touch-icon\.png)$'
       policy: bypass
-    # Beheer (Traefik-dashboard): enkel gebruikers in de groep admins, met 2FA.
-    - domain: 'traefik.{{ env "DOMAIN" }}'
+    # Beheer (Traefik-dashboard, backups): enkel gebruikers in de groep admins,
+    # met 2FA. Alle anderen worden geweigerd, ook als ze ingelogd zijn.
+    - domain:
+        - 'traefik.{{ env "DOMAIN" }}'
+        - 'backup.{{ env "DOMAIN" }}'
       policy: two_factor
       subject: 'group:admins'
+    - domain:
+        - 'traefik.{{ env "DOMAIN" }}'
+        - 'backup.{{ env "DOMAIN" }}'
+      policy: deny
     # Admins hebben overal een tweede factor (TOTP) nodig: een gestolen
     # wachtwoord alleen is niet genoeg.
     - domain: '*.{{ env "DOMAIN" }}'

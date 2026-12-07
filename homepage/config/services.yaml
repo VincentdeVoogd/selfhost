@@ -58,6 +58,12 @@
         icon: traefik.png
         server: docker
         container: traefik
+    - Backups:
+        href: https://backup.{{HOMEPAGE_VAR_DOMAIN}}
+        description: Backrest – versleutelde backups (USB + Azure)
+        icon: mdi-backup-restore
+        server: docker
+        container: backrest
     - Uptime Kuma:
         href: https://status.{{HOMEPAGE_VAR_DOMAIN}}
         description: Monitors beheren

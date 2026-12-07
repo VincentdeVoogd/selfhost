@@ -14,6 +14,7 @@
       <a href="#overzicht">Overzicht</a>
       <a href="#diensten">Diensten</a>
       <a href="#deployment">Deployment</a>
+      <a href="#backups">Backups</a>
       <a href="#beveiliging">Beveiliging</a>
     </nav>
   </header>
@@ -21,7 +22,7 @@
   <main>
     <section id="overzicht">
       <h2>Overzicht</h2>
-      <p>Alle diensten draaien als Docker-containers en staan beschreven in één <code>docker-compose.yml</code> in Git. Enkel de reverse proxy Traefik luistert op poort 80 en 443. Alle andere containers hebben geen open poorten en zijn alleen via Traefik bereikbaar. In totaal draaien er 11 containers.</p>
+      <p>Alle diensten draaien als Docker-containers en staan beschreven in één <code>docker-compose.yml</code> in Git. Enkel de reverse proxy Traefik luistert op poort 80 en 443. Alle andere containers hebben geen open poorten en zijn alleen via Traefik bereikbaar. In totaal draaien er 13 containers.</p>
       <pre class="schema">
  Internet
     │  HTTPS (443)
@@ -64,7 +65,7 @@
           <tr><td>—</td><td>Redis (sessies Authelia, intern)</td><td class="ok">online</td></tr>
           <tr><td>auth.</td><td>Authelia (single sign-on)</td><td class="ok">online</td></tr>
           <tr><td>(kaal domein)</td><td>Doorverwijzing naar deze pagina</td><td class="ok">online</td></tr>
-          <tr><td>—</td><td>Backups</td><td class="todo">gepland</td></tr>
+          <tr><td>backup.</td><td>Backrest (backups) + dump-container</td><td class="todo">in opbouw</td></tr>
         </tbody>
       </table>
     </section>
@@ -232,6 +233,22 @@
           <li>Beperking: wie containers mag inspecteren, ziet ook hun omgevingsvariabelen, en dus de wachtwoorden daarin. Daarom zitten alleen Traefik en de beheer-Homepage op het netwerk <code>socket</code>, en niet de publieke diensten.</li>
         </ul>
       </article>
+
+      <article>
+        <h3>Backrest + dump-container (backups)</h3>
+        <h4>Algemeen doel</h4>
+        <p>Backrest is een webinterface voor <strong>restic</strong>, een backupprogramma. Elke nacht neemt het een versleutelde momentopname (snapshot) van alle gegevens die ik niet opnieuw kan aanmaken, en bewaart die op een USB-schijf en in Azure Blob Storage. Een kleine eigen container, <code>backup-dump</code>, maakt vooraf consistente kopieën van de databases.</p>
+        <h4>Motivatie</h4>
+        <p>De server is een oude laptop thuis. Een kapotte schijf, een verkeerd commando of een mislukte update kan mijn recepten en instellingen wissen. De code staat in Git, maar de data niet. Met Backrest kan ik de backups plannen, opvolgen en terugzetten via een webinterface, zonder alles met de hand te scripten.</p>
+        <h4>Technische opmerkingen</h4>
+        <ul>
+          <li><strong>Eerst dumpen, dan back-uppen.</strong> Een database kopiëren terwijl ze draait, kan een kapotte kopie opleveren. Daarom maakt <code>backup-dump</code> om 02:30 een <code>pg_dump</code> van Mealie en een <code>sqlite3 .backup</code> van Uptime Kuma en Authelia. Pas als alle dumps gelukt zijn, vervangen ze de vorige. Backrest neemt ze om 03:00 mee.</li>
+          <li><code>backup-dump</code> is gebouwd op <code>postgres:17-alpine</code>, zodat <code>pg_dump</code> dezelfde versie heeft als de database. Hij zit enkel op het interne netwerk <code>mealie-internal</code>, heeft een read-only bestandssysteem en alleen de capability <code>DAC_OVERRIDE</code>, om de SQLite-bestanden te lezen. Zijn healthcheck wordt rood als de laatste geslaagde dump ouder is dan 26 uur.</li>
+          <li>Backrest krijgt alles wat het moet back-uppen <strong>read-only</strong>: de dumps, het volume <code>mealie-data</code> (foto's en sleutels), <code>.env</code> en <code>authelia/secrets/</code>. Het kan dus niets van de live data aanpassen.</li>
+          <li>De webinterface staat op <code>backup.</code> en is enkel bereikbaar voor de groep <code>admins</code>, met TOTP. Alle andere gebruikers worden geweigerd.</li>
+          <li>Het image is vastgepind op <code>garethgeorge/backrest:v1.14.1</code>. De configuratie van Backrest (repositories, plannen, wachtwoorden) staat in het volume <code>backrest-config</code>, niet in Git.</li>
+        </ul>
+      </article>
     </section>
 
     <section id="deployment">
@@ -373,6 +390,47 @@ sudo cat /home/deploy/.ssh/selfhost_deploy.pub</pre>
       <p class="note">Let op: lid zijn van de groep <code>docker</code> komt neer op root-rechten. Daarom draait de runner als aparte gebruiker <code>deploy</code> zonder sudo en zonder toegang tot mijn persoonlijke bestanden, enkel op deze server, voor deze private repo, en nooit voor pull requests. Een volgende stap zou <em>rootless Docker</em> zijn.</p>
     </section>
 
+    <section id="backups">
+      <h2>Backupstrategie</h2>
+      <p>Ik volg de <strong>3-2-1-regel</strong>: drie kopieën van de data (het origineel op de laptop, de USB-schijf en Azure), op twee soorten opslag, waarvan één buiten huis.</p>
+      <h3>Wat zit er in de backup?</h3>
+      <table>
+        <thead><tr><th>Wat</th><th>Waarom</th><th>Hoe</th></tr></thead>
+        <tbody>
+          <tr><td>Mealie-database</td><td>recepten, plannen, gebruikers</td><td><code>pg_dump</code> (custom formaat)</td></tr>
+          <tr><td><code>mealie-data</code></td><td>receptfoto's en sleutels van Mealie</td><td>volume, read-only</td></tr>
+          <tr><td>Uptime Kuma</td><td>monitors, statuspagina, geschiedenis</td><td><code>sqlite3 .backup</code></td></tr>
+          <tr><td>Authelia</td><td>TOTP-registraties, versleutelde opslag</td><td><code>sqlite3 .backup</code></td></tr>
+          <tr><td><code>.env</code> en <code>authelia/secrets/</code></td><td>zonder deze secrets is de rest niet terug te zetten</td><td>bestanden, read-only</td></tr>
+        </tbody>
+      </table>
+      <p><strong>Niet</strong> in de backup: de code en configuratie (staan in Git), de images (worden opnieuw opgehaald of gebouwd), de sessies in Redis (dan log je gewoon opnieuw in) en de certificaten (Traefik vraagt nieuwe aan).</p>
+
+      <h3>Waar, hoe vaak en hoe lang?</h3>
+      <ul>
+        <li><strong>Elke nacht</strong>: om 02:30 de dumps, om 03:00 de backup.</li>
+        <li><strong>Twee bestemmingen</strong>: een USB-schijf die vast aan de laptop hangt (<code>/mnt/backup</code>), en een container in <strong>Azure Blob Storage</strong> (buiten huis, betaald met het krediet van Azure for Students). Bij brand of diefstal blijft de kopie in Azure over.</li>
+        <li><strong>Bewaren</strong>: 7 dagelijkse, 4 wekelijkse en 6 maandelijkse snapshots. Oudere verwijdert Backrest automatisch (<code>restic forget --prune</code>).</li>
+        <li><strong>Versleuteld</strong>: restic versleutelt alles (AES-256) voordat het de laptop verlaat. Microsoft en wie de USB-schijf vindt, zien enkel versleutelde blokken. Dankzij deduplicatie neemt een nieuwe snapshot enkel de wijzigingen in.</li>
+        <li><strong>Controle</strong>: na elke backup controleert Backrest de repository, en meldt het het resultaat aan een push-monitor in Uptime Kuma. Komt er geen melding, dan wordt die monitor rood.</li>
+        <li><strong>Het wachtwoord van de repository</strong> staat in mijn wachtwoordmanager, niet enkel op de server. Zonder dat wachtwoord zijn alle backups onbruikbaar, en het kan natuurlijk niet in de backup zelf zitten.</li>
+      </ul>
+
+      <h3>Terugzetten</h3>
+      <ol>
+        <li>Open <code>backup.</code>, kies de repository en de snapshot, en zet de gewenste map terug naar <code>/tmp/restore</code> in de container.</li>
+        <li><strong>Mealie-database</strong> terugzetten:
+          <pre>docker compose stop mealie
+docker cp backrest:/tmp/restore/bron/dumps/mealie.dump .
+docker compose cp mealie.dump mealie-db:/tmp/
+docker compose exec mealie-db pg_restore -U mealie -d mealie --clean --if-exists /tmp/mealie.dump
+docker compose start mealie</pre></li>
+        <li><strong>SQLite</strong> (Uptime Kuma of Authelia): de dienst stoppen, het bestand terugzetten als <code>kuma.db</code> of <code>db.sqlite3</code> in het volume, en de dienst weer starten.</li>
+        <li><strong>Nieuwe server</strong>: repository clonen, <code>.env</code> en <code>authelia/secrets/</code> uit de backup terugzetten, <code>docker compose up -d</code>, en daarna de databases zoals hierboven.</li>
+      </ol>
+      <p class="note">Een backup is pas iets waard als je weet dat je hem kunt terugzetten. Die test documenteer ik hier zodra hij gedaan is.</p>
+    </section>
+
     <section id="beveiliging">
       <h2>Beveiliging en hygiëne</h2>
       <ul>
@@ -380,7 +438,7 @@ sudo cat /home/deploy/.ssh/selfhost_deploy.pub</pre>
         <li>Alles zit achter een login via Authelia, met bescherming tegen brute force, behalve wat bewust publiek is en geen gevoelige informatie bevat: de infopagina, de publieke startpagina, de robot-tool, de publieke recepten en de publieke statuspagina.</li>
         <li>Containers worden pas publiek met <code>traefik.enable=true</code>. Interne diensten zitten op een eigen intern netwerk.</li>
         <li>Geen enkele publieke dienst heeft de Docker-socket. Enkel de socket-proxy heeft er toegang toe, en die laat alleen lezende calls door.</li>
-        <li>Secrets staan in <code>.env</code>, niet in Git.</li>
+        <li>Secrets staan in <code>.env</code>, niet in Git. Ze zitten wel versleuteld in de backup.</li>
         <li>Alle containers hebben <code>no-new-privileges</code>. Waar het kan, draaien ze ook zonder extra rechten (<code>cap_drop: ALL</code>), als non-root en met een read-only bestandssysteem: de robot-app, de infopagina en de seed.</li>
         <li>Alle image-versies zijn vastgepind, dus een update gebeurt bewust en niet per ongeluk.</li>
         <li>Elke container heeft een healthcheck, of wacht op die van zijn afhankelijkheden.</li>

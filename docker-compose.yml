@@ -278,6 +278,81 @@ services:
       - traefik.http.routers.home.middlewares=ratelimit@file
       - traefik.http.services.home.loadbalancer.server.port=3000
 
+  # ---------- Backups ----------
+  # 1) backup-dump maakt elke nacht om 02:30 consistente dumps van de databases.
+  backup-dump:
+    build: ./backup
+    container_name: backup-dump
+    restart: unless-stopped
+    mem_limit: 256m
+    pids_limit: 64
+    environment:
+      TZ: Europe/Brussels
+      DUMP_TIJD: "02:30"
+      MEALIE_DB_PASSWORD: ${MEALIE_DB_PASSWORD:?MEALIE_DB_PASSWORD ontbreekt in .env}
+    volumes:
+      - backup-dumps:/dumps
+      - uptime-kuma-data:/bron/uptime-kuma     # SQLite .backup heeft schrijftoegang nodig (WAL)
+      - authelia-data:/bron/authelia
+    networks:
+      - mealie-internal   # enkel de database bereiken, geen internet
+    depends_on:
+      mealie-db:
+        condition: service_healthy
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    cap_add:
+      - DAC_OVERRIDE   # SQLite-bestanden van andere containers kunnen lezen
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # gezond zolang de laatste geslaagde dump minder dan 26 uur oud is
+      test: ["CMD-SHELL", "test -n \"$$(find /dumps/LAATSTE_DUMP -mmin -1560 2>/dev/null)\""]
+      interval: 5m
+      timeout: 10s
+      start_period: 2m
+      retries: 1
+
+  # 2) Backrest (webinterface voor restic) neemt de dumps, mealie-data, .env en
+  #    de Authelia-secrets elke nacht om 03:00 mee in een versleutelde backup
+  #    naar de USB-schijf en naar Azure Blob Storage.
+  backrest:
+    image: garethgeorge/backrest:v1.14.1
+    container_name: backrest
+    hostname: selfhost              # naam van deze machine in de snapshots
+    restart: unless-stopped
+    mem_limit: 768m
+    pids_limit: 256
+    environment:
+      BACKREST_DATA: /data
+      BACKREST_CONFIG: /config/config.json
+      XDG_CACHE_HOME: /cache
+      TMPDIR: /tmp
+      TZ: Europe/Brussels
+    volumes:
+      - backrest-data:/data
+      - backrest-config:/config
+      - backrest-cache:/cache
+      - /mnt/backup:/usb                                   # USB-schijf (zie infopagina)
+      # wat er in de backup gaat, allemaal read-only:
+      - backup-dumps:/bron/dumps:ro
+      - mealie-data:/bron/mealie-data:ro
+      - ./.env:/bron/selfhost/.env:ro
+      - ./authelia/secrets:/bron/selfhost/authelia-secrets:ro
+    networks:
+      - proxy   # Traefik + internet voor Azure
+    security_opt:
+      - no-new-privileges:true
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.backup.rule=Host(`backup.${DOMAIN}`)
+      - traefik.http.routers.backup.entrypoints=websecure
+      - traefik.http.routers.backup.middlewares=${AUTH_MIDDLEWARE:-authelia@file}
+      - traefik.http.services.backup.loadbalancer.server.port=9898
+
   # Single sign-on: Traefik vraagt via forwardAuth aan Authelia of je ingelogd bent.
   authelia:
     image: authelia/authelia:4.39.28
@@ -376,3 +451,7 @@ volumes:
   uptime-kuma-data:
   authelia-data:
   authelia-redis:
+  backup-dumps:
+  backrest-data:
+  backrest-config:
+  backrest-cache:

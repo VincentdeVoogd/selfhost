@@ -2,7 +2,7 @@
 
 [![CI/CD](https://github.com/VincentdeVoogd/selfhost/actions/workflows/ci-cd.yml/badge.svg)](https://github.com/VincentdeVoogd/selfhost/actions/workflows/ci-cd.yml)
 
-Mijn self-hosted setup voor het vak DevOps (AP Hogeschool Antwerpen): 11 Docker-containers op een laptop thuis, publiek bereikbaar via HTTPS op `vincent.devoogd.be` via een VPS en een WireGuard-tunnel.
+Mijn self-hosted setup voor het vak DevOps (AP Hogeschool Antwerpen): 13 Docker-containers op een laptop thuis, publiek bereikbaar via HTTPS op `vincent.devoogd.be` via een VPS en een WireGuard-tunnel.
 
 De volledige uitleg per dienst (doel, motivatie, technische keuzes) en de beveiliging staat op de infopagina: **<https://info.vincent.devoogd.be>**. Deze README is de korte versie voor wie de repo opent.
 
@@ -18,7 +18,8 @@ De volledige uitleg per dienst (doel, motivatie, technische keuzes) en de beveil
 | `beheer.` | Homepage: beheerdashboard | login |
 | `traefik.` | Traefik-dashboard | login, groep `admins` |
 | `auth.` | Authelia: single sign-on (forwardAuth + OIDC) | loginportaal |
-| – | socket-proxy, Redis, PostgreSQL | enkel intern |
+| `backup.` | Backrest: versleutelde backups (USB + Azure) | login, groep `admins` |
+| – | socket-proxy, Redis, PostgreSQL, backup-dump | enkel intern |
 
 Het kale domein stuurt door naar `info.`. Beheerders loggen in met wachtwoord en TOTP.
 
@@ -49,6 +50,7 @@ homepage/config/          beheerdashboard (beheer.)
 homepage/publiek/         publieke startpagina (home.)
 site/                     de infopagina (HTML, CSS, nginx-config)
 robot/                    eigen Flask-app (Dockerfile, uv.lock)
+backup/                   dump-container: nachtelijke pg_dump en SQLite-backups
 mealie-seed/              recepten als code + afbeeldingen, gezet via de API van Mealie
 tools/                    generator voor de receptafbeeldingen
 vps/, laptop/             WireGuard- en HAProxy-configuratie (zonder private sleutels)
@@ -94,6 +96,6 @@ Een recept toevoegen = het in `mealie-seed/extra.py` zetten, eventueel met een a
 - VPS: SSH enkel met sleutel, geen root-login, fail2ban. Laptop: `ufw` laat via de tunnel enkel 80/443 binnen.
 - Secrets staan in `.env` en `authelia/secrets/`, nooit in Git.
 
-## Nog te doen
+## Backups
 
-- Backups (Backrest/restic): nachtelijke dump van de database en de volumes, versleuteld naar een USB-schijf.
+Volgens de 3-2-1-regel. Om 02:30 maakt `backup-dump` consistente dumps van de databases (`pg_dump` voor Mealie, `sqlite3 .backup` voor Uptime Kuma en Authelia). Om 03:00 neemt Backrest (restic) die dumps, `mealie-data`, `.env` en `authelia/secrets/` mee in een versleutelde backup naar een USB-schijf en naar Azure Blob Storage. Bewaard worden 7 dagelijkse, 4 wekelijkse en 6 maandelijkse snapshots. Hoe je terugzet, staat op de infopagina.

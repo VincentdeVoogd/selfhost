@@ -30,8 +30,10 @@ jobs:
           sed -i 's/^AUTHELIA_REDIS_PASSWORD=.*/AUTHELIA_REDIS_PASSWORD=ci-dummy/' .env
           docker compose config --quiet
 
-      - name: Robot-image bouwen
-        run: docker build -t robot-test ./robot
+      - name: Images bouwen (robot-app en backup-dump)
+        run: |
+          docker build -t robot-test ./robot
+          docker build -t backup-dump-test ./backup
 
       - name: Smoketest robot-app
         run: |
