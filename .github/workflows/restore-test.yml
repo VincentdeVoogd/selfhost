@@ -45,6 +45,9 @@ jobs:
           DUMP=$(docker exec "$NAAM" find /restore -name mealie.dump | head -1)
           if [ -z "$DUMP" ]; then
             echo "::error::Geen mealie.dump gevonden in $MAP. Zet eerst in Backrest /bron/dumps terug naar /lokaal/restore-test."
+            echo "Inhoud van /srv/backups/selfhost (3 niveaus, zonder de restic-blokken):"
+            docker run --rm -v /srv/backups/selfhost:/b:ro alpine:3.22 \
+              sh -c 'find /b -maxdepth 4 -not -path "/b/restic/data*" | sort | head -50'
             exit 1
           fi
           echo "Gevonden: $DUMP"
