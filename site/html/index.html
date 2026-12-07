@@ -433,7 +433,14 @@ docker compose start mealie</pre></li>
         <li><strong>SQLite</strong> (Uptime Kuma of Authelia): de dienst stoppen, het bestand terugzetten als <code>kuma.db</code> of <code>db.sqlite3</code> in het volume, en de dienst weer starten.</li>
         <li><strong>Nieuwe server</strong>: repository clonen, <code>.env</code> en <code>authelia/secrets/</code> uit de backup terugzetten, <code>docker compose up -d</code>, en daarna de databases zoals hierboven.</li>
       </ol>
-      <p class="note">Een backup is pas iets waard als je weet dat je hem kunt terugzetten. Die test documenteer ik hier zodra hij gedaan is.</p>
+      <h3>Restore-test</h3>
+      <p>Een backup is pas iets waard als je weet dat je hem kunt terugzetten. Daarvoor is er een aparte workflow, <code>.github/workflows/restore-test.yml</code>, die ik manueel start:</p>
+      <ol>
+        <li>In Backrest kies ik een snapshot (lokaal of uit Azure) en zet ik de map <code>/bron/dumps</code> terug naar <code>/lokaal/restore-test</code>.</li>
+        <li>In GitHub start ik <em>Actions → Restore-test → Run workflow</em>. De workflow draait op de server en zet <code>mealie.dump</code> terug in een <strong>tijdelijke, losse PostgreSQL-container</strong> zonder netwerk, dus nooit in de echte database.</li>
+        <li>Hij telt de recepten in de teruggezette database, vergelijkt met de live database en toont het resultaat in de samenvatting van de run. Daarna ruimt hij de tijdelijke container en de teruggezette bestanden op.</li>
+      </ol>
+      <p>Het resultaat van de laatste test staat in de geschiedenis van de workflow op GitHub.</p>
     </section>
 
     <section id="beveiliging">

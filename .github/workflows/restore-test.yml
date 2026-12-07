@@ -1,0 +1,77 @@
+# Restore-test: bewijst dat een backup echt terug te zetten is.
+#
+# Werkwijze:
+#   1. In Backrest een snapshot kiezen en de map /bron/dumps terugzetten
+#      naar /lokaal/restore-test (= /srv/backups/selfhost/restore-test op de server).
+#   2. Deze workflow manueel starten (Actions -> Restore-test -> Run workflow).
+#
+# De workflow zet mealie.dump terug in een tijdelijke, losse PostgreSQL-container
+# (niet in de echte database), telt de recepten en vergelijkt met de live database.
+# Daarna wordt alles opgeruimd.
+name: Restore-test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  restore-test:
+    name: Backup terugzetten en controleren
+    runs-on: [self-hosted, selfhost]
+    timeout-minutes: 10
+    env:
+      MAP: /srv/backups/selfhost/restore-test
+      NAAM: restore-test-${{ github.run_id }}
+    steps:
+      - name: Tijdelijke PostgreSQL starten
+        run: |
+          docker run -d --name "$NAAM" --network none \
+            -e POSTGRES_USER=mealie -e POSTGRES_DB=mealie -e POSTGRES_PASSWORD=test \
+            -v "$MAP":/restore:ro postgres:17-alpine
+          # Wachten tot de initialisatie klaar is en de echte server draait.
+          for i in $(seq 60); do
+            if docker logs "$NAAM" 2>&1 | grep -q "PostgreSQL init process complete" \
+               && docker exec "$NAAM" pg_isready -U mealie -d mealie -q; then
+              echo "Tijdelijke database klaar"; exit 0
+            fi
+            sleep 2
+          done
+          echo "Tijdelijke database start niet"; docker logs "$NAAM"; exit 1
+
+      - name: Dump terugzetten
+        run: |
+          DUMP=$(docker exec "$NAAM" find /restore -name mealie.dump | head -1)
+          if [ -z "$DUMP" ]; then
+            echo "::error::Geen mealie.dump gevonden in $MAP. Zet eerst in Backrest /bron/dumps terug naar /lokaal/restore-test."
+            exit 1
+          fi
+          echo "Gevonden: $DUMP"
+          docker exec "$NAAM" ls -l "$(dirname "$DUMP")"
+          docker exec "$NAAM" pg_restore -U mealie -d mealie --no-owner --exit-on-error "$DUMP"
+
+      - name: Recepten tellen en vergelijken
+        run: |
+          TERUG=$(docker exec "$NAAM" psql -U mealie -d mealie -tAc "select count(*) from recipes")
+          LIVE=$(docker exec mealie-db psql -U mealie -d mealie -tAc "select count(*) from recipes")
+          echo "Recepten in de teruggezette backup: $TERUG"
+          echo "Recepten in de live database:       $LIVE"
+          echo "Enkele teruggezette recepten:"
+          docker exec "$NAAM" psql -U mealie -d mealie -tAc "select name from recipes order by name limit 5"
+          {
+            echo "### Restore-test"
+            echo "| | Recepten |"
+            echo "|---|---|"
+            echo "| Teruggezette backup | $TERUG |"
+            echo "| Live database | $LIVE |"
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$TERUG" -lt 1 ]; then
+            echo "::error::De teruggezette database bevat geen recepten"; exit 1
+          fi
+
+      - name: Opruimen
+        if: always()
+        run: |
+          docker rm -f "$NAAM" >/dev/null 2>&1 || true
+          docker run --rm -v /srv/backups/selfhost:/b alpine:3.22 rm -rf /b/restore-test
