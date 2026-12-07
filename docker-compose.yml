@@ -318,7 +318,7 @@ services:
 
   # 2) Backrest (webinterface voor restic) neemt de dumps, mealie-data, .env en
   #    de Authelia-secrets elke nacht om 03:00 mee in een versleutelde backup
-  #    naar de USB-schijf en naar Azure Blob Storage.
+  #    naar een lokale map en naar Azure Blob Storage.
   backrest:
     image: garethgeorge/backrest:v1.14.1
     container_name: backrest
@@ -336,7 +336,7 @@ services:
       - backrest-data:/data
       - backrest-config:/config
       - backrest-cache:/cache
-      - /mnt/backup:/usb                                   # USB-schijf (zie infopagina)
+      - /srv/backups/selfhost:/lokaal                      # lokale kopie, buiten de Docker-volumes
       # wat er in de backup gaat, allemaal read-only:
       - backup-dumps:/bron/dumps:ro
       - mealie-data:/bron/mealie-data:ro

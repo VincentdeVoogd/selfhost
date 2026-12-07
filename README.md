@@ -18,7 +18,7 @@ De volledige uitleg per dienst (doel, motivatie, technische keuzes) en de beveil
 | `beheer.` | Homepage: beheerdashboard | login |
 | `traefik.` | Traefik-dashboard | login, groep `admins` |
 | `auth.` | Authelia: single sign-on (forwardAuth + OIDC) | loginportaal |
-| `backup.` | Backrest: versleutelde backups (USB + Azure) | login, groep `admins` |
+| `backup.` | Backrest: versleutelde backups (lokaal + Azure) | login, groep `admins` |
 | – | socket-proxy, Redis, PostgreSQL, backup-dump | enkel intern |
 
 Het kale domein stuurt door naar `info.`. Beheerders loggen in met wachtwoord en TOTP.
@@ -98,4 +98,4 @@ Een recept toevoegen = het in `mealie-seed/extra.py` zetten, eventueel met een a
 
 ## Backups
 
-Volgens de 3-2-1-regel. Om 02:30 maakt `backup-dump` consistente dumps van de databases (`pg_dump` voor Mealie, `sqlite3 .backup` voor Uptime Kuma en Authelia). Om 03:00 neemt Backrest (restic) die dumps, `mealie-data`, `.env` en `authelia/secrets/` mee in een versleutelde backup naar een USB-schijf en naar Azure Blob Storage. Bewaard worden 7 dagelijkse, 4 wekelijkse en 6 maandelijkse snapshots. Hoe je terugzet, staat op de infopagina.
+Om 02:30 maakt `backup-dump` consistente dumps van de databases (`pg_dump` voor Mealie, `sqlite3 .backup` voor Uptime Kuma en Authelia). Om 03:00 neemt Backrest (restic) die dumps, `mealie-data`, `.env` en `authelia/secrets/` mee in een versleutelde backup naar een lokale map (`/srv/backups/selfhost`) en naar Azure Blob Storage (offsite). Bewaard worden 7 dagelijkse, 4 wekelijkse en 6 maandelijkse snapshots. Hoe je terugzet, staat op de infopagina.

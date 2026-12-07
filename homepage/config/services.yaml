@@ -60,7 +60,7 @@
         container: traefik
     - Backups:
         href: https://backup.{{HOMEPAGE_VAR_DOMAIN}}
-        description: Backrest – versleutelde backups (USB + Azure)
+        description: Backrest – versleutelde backups (lokaal + Azure)
         icon: mdi-backup-restore
         server: docker
         container: backrest

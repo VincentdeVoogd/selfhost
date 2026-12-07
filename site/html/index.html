@@ -237,7 +237,7 @@
       <article>
         <h3>Backrest + dump-container (backups)</h3>
         <h4>Algemeen doel</h4>
-        <p>Backrest is een webinterface voor <strong>restic</strong>, een backupprogramma. Elke nacht neemt het een versleutelde momentopname (snapshot) van alle gegevens die ik niet opnieuw kan aanmaken, en bewaart die op een USB-schijf en in Azure Blob Storage. Een kleine eigen container, <code>backup-dump</code>, maakt vooraf consistente kopieën van de databases.</p>
+        <p>Backrest is een webinterface voor <strong>restic</strong>, een backupprogramma. Elke nacht neemt het een versleutelde momentopname (snapshot) van alle gegevens die ik niet opnieuw kan aanmaken, en bewaart die in een lokale map op de server en in Azure Blob Storage. Een kleine eigen container, <code>backup-dump</code>, maakt vooraf consistente kopieën van de databases.</p>
         <h4>Motivatie</h4>
         <p>De server is een oude laptop thuis. Een kapotte schijf, een verkeerd commando of een mislukte update kan mijn recepten en instellingen wissen. De code staat in Git, maar de data niet. Met Backrest kan ik de backups plannen, opvolgen en terugzetten via een webinterface, zonder alles met de hand te scripten.</p>
         <h4>Technische opmerkingen</h4>
@@ -392,7 +392,12 @@ sudo cat /home/deploy/.ssh/selfhost_deploy.pub</pre>
 
     <section id="backups">
       <h2>Backupstrategie</h2>
-      <p>Ik volg de <strong>3-2-1-regel</strong>: drie kopieën van de data (het origineel op de laptop, de USB-schijf en Azure), op twee soorten opslag, waarvan één buiten huis.</p>
+      <p>Er zijn drie kopieën van de data: het origineel, een lokale backup op de laptop en een backup in Azure, buiten huis. Elke kopie beschermt tegen iets anders:</p>
+      <ul>
+        <li>De <strong>lokale backup</strong> (<code>/srv/backups/selfhost</code>, buiten de Docker-volumes) vangt fouten op: een verkeerd commando, een mislukte update of een database die corrupt raakt. Terugzetten gaat snel, zonder iets te downloaden.</li>
+        <li>De <strong>backup in Azure</strong> vangt op wat de laptop zelf treft: een kapotte schijf, diefstal of brand.</li>
+      </ul>
+      <p class="note">Bewuste keuze: de lokale backup staat op dezelfde schijf als het origineel. Dat is geen volledige 3-2-1-regel (twee soorten media). Voor dit project vind ik dat aanvaardbaar, omdat Azure het uitvallen van de schijf opvangt. Een externe schijf toevoegen is enkel een extra repository in Backrest.</p>
       <h3>Wat zit er in de backup?</h3>
       <table>
         <thead><tr><th>Wat</th><th>Waarom</th><th>Hoe</th></tr></thead>
@@ -409,9 +414,9 @@ sudo cat /home/deploy/.ssh/selfhost_deploy.pub</pre>
       <h3>Waar, hoe vaak en hoe lang?</h3>
       <ul>
         <li><strong>Elke nacht</strong>: om 02:30 de dumps, om 03:00 de backup.</li>
-        <li><strong>Twee bestemmingen</strong>: een USB-schijf die vast aan de laptop hangt (<code>/mnt/backup</code>), en een container in <strong>Azure Blob Storage</strong> (buiten huis, betaald met het krediet van Azure for Students). Bij brand of diefstal blijft de kopie in Azure over.</li>
+        <li><strong>Twee bestemmingen</strong>: een lokale map (<code>/srv/backups/selfhost</code>) en de container <code>selfhost-backup</code> in <strong>Azure Blob Storage</strong> (opslagaccount in Austria East, Standard/LRS, tier Hot, enkel privétoegang, soft delete van 7 dagen; betaald met het krediet van Azure for Students).</li>
         <li><strong>Bewaren</strong>: 7 dagelijkse, 4 wekelijkse en 6 maandelijkse snapshots. Oudere verwijdert Backrest automatisch (<code>restic forget --prune</code>).</li>
-        <li><strong>Versleuteld</strong>: restic versleutelt alles (AES-256) voordat het de laptop verlaat. Microsoft en wie de USB-schijf vindt, zien enkel versleutelde blokken. Dankzij deduplicatie neemt een nieuwe snapshot enkel de wijzigingen in.</li>
+        <li><strong>Versleuteld</strong>: restic versleutelt alles (AES-256) voordat het de laptop verlaat. Microsoft ziet enkel versleutelde blokken. Dankzij deduplicatie neemt een nieuwe snapshot enkel de wijzigingen in.</li>
         <li><strong>Controle</strong>: na elke backup controleert Backrest de repository, en meldt het het resultaat aan een push-monitor in Uptime Kuma. Komt er geen melding, dan wordt die monitor rood.</li>
         <li><strong>Het wachtwoord van de repository</strong> staat in mijn wachtwoordmanager, niet enkel op de server. Zonder dat wachtwoord zijn alle backups onbruikbaar, en het kan natuurlijk niet in de backup zelf zitten.</li>
       </ul>
