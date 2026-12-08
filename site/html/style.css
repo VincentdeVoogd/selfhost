@@ -44,3 +44,7 @@ h4 { margin: 1rem 0 .25rem; color: var(--muted); font-size: .95rem; text-transfo
 pre { background: var(--card); padding: .75rem 1rem; border-radius: 8px; overflow-x: auto; }
 ol li, ul li { margin-bottom: .35rem; }
 p.note { border-left: 3px solid var(--todo); padding-left: .75rem; color: var(--muted); }
+
+/* link 'openen' naast de titel van een dienst */
+h3 a.open { font-size: .75em; font-weight: normal; margin-left: .5em; text-decoration: none; }
+h3 a.open:hover { text-decoration: underline; }

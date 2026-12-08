@@ -54,18 +54,18 @@
           <tr><th>Subdomein</th><th>Dienst</th><th>Status</th></tr>
         </thead>
         <tbody>
-          <tr><td>traefik.</td><td>Traefik (reverse proxy + dashboard)</td><td class="ok">online</td></tr>
+          <tr><td><a href="https://traefik.vincent.devoogd.be" target="_blank" rel="noopener noreferrer">traefik.</a></td><td>Traefik (reverse proxy + dashboard)</td><td class="ok">online</td></tr>
           <tr><td>info.</td><td>nginx (deze pagina)</td><td class="ok">online</td></tr>
-          <tr><td>robot.</td><td>Robot-programmeertool (eigen applicatie)</td><td class="ok">online</td></tr>
-          <tr><td>recepten.</td><td>Mealie + PostgreSQL</td><td class="ok">online</td></tr>
-          <tr><td>home.</td><td>Homepage: publieke startpagina voor bezoekers</td><td class="ok">online</td></tr>
-          <tr><td>beheer.</td><td>Homepage: beheerdashboard (login)</td><td class="ok">online</td></tr>
-          <tr><td>status.</td><td>Uptime Kuma (monitoring)</td><td class="ok">online</td></tr>
+          <tr><td><a href="https://robot.vincent.devoogd.be" target="_blank" rel="noopener noreferrer">robot.</a></td><td>Robot-programmeertool (eigen applicatie)</td><td class="ok">online</td></tr>
+          <tr><td><a href="https://recepten.vincent.devoogd.be/g/home" target="_blank" rel="noopener noreferrer">recepten.</a></td><td>Mealie + PostgreSQL</td><td class="ok">online</td></tr>
+          <tr><td><a href="https://home.vincent.devoogd.be" target="_blank" rel="noopener noreferrer">home.</a></td><td>Homepage: publieke startpagina voor bezoekers</td><td class="ok">online</td></tr>
+          <tr><td><a href="https://beheer.vincent.devoogd.be" target="_blank" rel="noopener noreferrer">beheer.</a></td><td>Homepage: beheerdashboard (login)</td><td class="ok">online</td></tr>
+          <tr><td><a href="https://status.vincent.devoogd.be/status/selfhost" target="_blank" rel="noopener noreferrer">status.</a></td><td>Uptime Kuma (monitoring)</td><td class="ok">online</td></tr>
           <tr><td>—</td><td>Socket-proxy (intern)</td><td class="ok">online</td></tr>
           <tr><td>—</td><td>Redis (sessies Authelia, intern)</td><td class="ok">online</td></tr>
-          <tr><td>auth.</td><td>Authelia (single sign-on)</td><td class="ok">online</td></tr>
-          <tr><td>(kaal domein)</td><td>Doorverwijzing naar deze pagina</td><td class="ok">online</td></tr>
-          <tr><td>backup.</td><td>Backrest (backups) + dump-container</td><td class="ok">online</td></tr>
+          <tr><td><a href="https://auth.vincent.devoogd.be" target="_blank" rel="noopener noreferrer">auth.</a></td><td>Authelia (single sign-on)</td><td class="ok">online</td></tr>
+          <tr><td><a href="https://vincent.devoogd.be" target="_blank" rel="noopener noreferrer">(kaal domein)</a></td><td>Doorverwijzing naar deze pagina</td><td class="ok">online</td></tr>
+          <tr><td><a href="https://backup.vincent.devoogd.be" target="_blank" rel="noopener noreferrer">backup.</a></td><td>Backrest (backups) + dump-container</td><td class="ok">online</td></tr>
         </tbody>
       </table>
     </section>
@@ -74,7 +74,7 @@
       <h2>Diensten</h2>
 
       <article>
-        <h3>Traefik</h3>
+        <h3>Traefik <a class="open" href="https://traefik.vincent.devoogd.be" target="_blank" rel="noopener noreferrer">openen ↗</a></h3>
         <h4>Algemeen doel</h4>
         <p>Traefik is een reverse proxy. Het ontvangt al het binnenkomende webverkeer en stuurt elke aanvraag op basis van het subdomein door naar de juiste container. Daarnaast vraagt Traefik automatisch TLS-certificaten aan bij Let's Encrypt en vernieuwt het die ook zelf.</p>
         <h4>Motivatie</h4>
@@ -93,7 +93,7 @@
       </article>
 
       <article>
-        <h3>Authelia (authenticatie)</h3>
+        <h3>Authelia (authenticatie) <a class="open" href="https://auth.vincent.devoogd.be" target="_blank" rel="noopener noreferrer">openen ↗</a></h3>
         <h4>Algemeen doel</h4>
         <p>Authelia is een identity provider die voor al mijn diensten de login regelt. Traefik vraagt bij elke aanvraag aan Authelia of de bezoeker ingelogd is (forwardAuth). Zo niet, dan stuurt Traefik de bezoeker door naar het loginportaal op <code>auth.</code>. Na het inloggen geldt de sessie voor alle subdomeinen: single sign-on.</p>
         <h4>Motivatie</h4>
@@ -132,7 +132,7 @@
       </article>
 
       <article>
-        <h3>Robot-programmeertool (eigen applicatie)</h3>
+        <h3>Robot-programmeertool (eigen applicatie) <a class="open" href="https://robot.vincent.devoogd.be" target="_blank" rel="noopener noreferrer">openen ↗</a></h3>
         <h4>Algemeen doel</h4>
         <p>Een webapplicatie die ik zelf geschreven heb in Python met Flask. Je schrijft een klein programma met de commando's <code>move(n)</code>, <code>turn_left()</code> en <code>turn_right()</code>. De app controleert de code en voert ze stap voor stap uit op een bord, met undo. Er is ook een modus waarin meerdere robots tegelijk bewegen.</p>
         <h4>Motivatie</h4>
@@ -151,7 +151,7 @@
       </article>
 
       <article>
-        <h3>Mealie + PostgreSQL</h3>
+        <h3>Mealie + PostgreSQL <a class="open" href="https://recepten.vincent.devoogd.be/g/home" target="_blank" rel="noopener noreferrer">openen ↗</a></h3>
         <h4>Algemeen doel</h4>
         <p>Mealie is een receptenbeheerder en maaltijdplanner. Je importeert recepten via een URL of voert ze zelf in. Daarna plan je ze in op een weekkalender, en Mealie maakt er automatisch een boodschappenlijst van. PostgreSQL is de database waarin Mealie alle recepten en plannen bewaart.</p>
         <h4>Motivatie</h4>
@@ -171,7 +171,7 @@
       </article>
 
       <article>
-        <h3>Homepage (dashboard)</h3>
+        <h3>Homepage (dashboard) <a class="open" href="https://home.vincent.devoogd.be" target="_blank" rel="noopener noreferrer">openen ↗</a></h3>
         <h4>Algemeen doel</h4>
         <p>Homepage is een startpagina voor al mijn diensten. Er draaien twee instanties met elk een eigen configuratie:</p>
         <ul>
@@ -192,7 +192,7 @@
       </article>
 
       <article>
-        <h3>Uptime Kuma (monitoring)</h3>
+        <h3>Uptime Kuma (monitoring) <a class="open" href="https://status.vincent.devoogd.be/status/selfhost" target="_blank" rel="noopener noreferrer">openen ↗</a></h3>
         <h4>Algemeen doel</h4>
         <p>Uptime Kuma controleert op vaste tijdstippen of mijn diensten bereikbaar zijn en houdt de geschiedenis bij. Het toont een publieke statuspagina en kan een melding sturen als iets uitvalt.</p>
         <h4>Motivatie</h4>
@@ -236,7 +236,7 @@
       </article>
 
       <article>
-        <h3>Backrest + dump-container (backups)</h3>
+        <h3>Backrest + dump-container (backups) <a class="open" href="https://backup.vincent.devoogd.be" target="_blank" rel="noopener noreferrer">openen ↗</a></h3>
         <h4>Algemeen doel</h4>
         <p>Backrest is een webinterface voor <strong>restic</strong>, een backupprogramma. Elke nacht neemt het een versleutelde momentopname (snapshot) van alle gegevens die ik niet opnieuw kan aanmaken, en bewaart die in een lokale map op de server en in Azure Blob Storage. Een kleine eigen container, <code>backup-dump</code>, maakt vooraf consistente kopieën van de databases.</p>
         <h4>Motivatie</h4>
