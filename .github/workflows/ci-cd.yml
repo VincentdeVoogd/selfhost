@@ -30,6 +30,29 @@ jobs:
           sed -i 's/^AUTHELIA_REDIS_PASSWORD=.*/AUTHELIA_REDIS_PASSWORD=ci-dummy/' .env
           docker compose config --quiet
 
+      - name: Authelia-configuratie valideren
+        run: |
+          # Dummy-secrets, enkel om de configuratie te kunnen inlezen.
+          S=$(mktemp -d)
+          for f in session_secret storage_encryption_key jwt_secret oidc_hmac_secret redis_password; do
+            openssl rand -hex 32 > "$S/$f"
+          done
+          openssl genrsa -out "$S/oidc_jwks.key" 2048 2>/dev/null
+          echo '$pbkdf2-sha512$310000$c8p78n7pUMln0jzvd4aK4Q$JNRBzwAo0ek5qKn50cFzzvE9RXV88h1wJn5KGiHrD0YKtZaR/nCb2CJPOsKaPK0hjf.9yHxzQGZziziccp6Yng' > "$S/oidc_mealie_secret.digest"
+          echo 'users: {}' > "$S/users_database.yml"
+          chmod -R a+r "$S"
+          IMAGE=$(docker compose config --images | grep authelia/authelia)
+          docker run --rm \
+            -e DOMAIN=example.com -e X_AUTHELIA_CONFIG_FILTERS=template \
+            -e AUTHELIA_SESSION_SECRET_FILE=/secrets/session_secret \
+            -e AUTHELIA_STORAGE_ENCRYPTION_KEY_FILE=/secrets/storage_encryption_key \
+            -e AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET_FILE=/secrets/jwt_secret \
+            -e AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE=/secrets/oidc_hmac_secret \
+            -e AUTHELIA_SESSION_REDIS_PASSWORD_FILE=/secrets/redis_password \
+            -v "$PWD/authelia/configuration.yml:/config/configuration.yml:ro" \
+            -v "$S:/secrets:ro" \
+            "$IMAGE" authelia validate-config --config /config/configuration.yml
+
       - name: Images bouwen (robot-app en backup-dump)
         run: |
           docker build -t robot-test ./robot

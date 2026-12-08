@@ -58,6 +58,12 @@ access_control:
         - '^/upload/.*$'
         - '^/(icon\.svg|favicon\.ico|manifest\.json|apple-touch-icon\.png)$'
       policy: bypass
+    # Uitzondering: het account van de lector (evaluatie) is admin, maar logt in
+    # met enkel een wachtwoord. Bewuste afweging: tijdelijk account, sterk
+    # wachtwoord, brute-force-bescherming; na de evaluatie wordt het uitgeschakeld.
+    - domain: '*.{{ env "DOMAIN" }}'
+      policy: one_factor
+      subject: 'user:lector'
     # Beheer (Traefik-dashboard, backups): enkel gebruikers in de groep admins,
     # met 2FA. Alle anderen worden geweigerd, ook als ze ingelogd zijn.
     - domain:
@@ -102,6 +108,12 @@ regulation:                # bescherming tegen brute force
 # (Mealie). Zo is er maar één account: dat van Authelia.
 identity_providers:
   oidc:
+    authorization_policies:
+      mealie:
+        default_policy: two_factor
+        rules:
+          - policy: one_factor
+            subject: 'user:lector'
     # hmac_secret komt uit AUTHELIA_IDENTITY_PROVIDERS_OIDC_HMAC_SECRET_FILE
     jwks:
       - key_id: 'main'
@@ -114,7 +126,7 @@ identity_providers:
         # pbkdf2-hash van MEALIE_OIDC_CLIENT_SECRET uit .env
         client_secret: {{ secret "/secrets/oidc_mealie_secret.digest" | msquote }}
         public: false
-        authorization_policy: 'two_factor'   # zelfde eis als de rest voor admins
+        authorization_policy: 'mealie'   # 2FA, behalve voor de lector (zie hierboven)
         require_pkce: true
         pkce_challenge_method: 'S256'
         redirect_uris:

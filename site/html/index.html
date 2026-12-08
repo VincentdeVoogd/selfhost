@@ -101,6 +101,7 @@
         <h4>Technische opmerkingen</h4>
         <ul>
           <li><strong>Toegangsregels</strong> (<code>access_control</code>): de standaard is <code>deny</code>. Publiek (<code>bypass</code>) is enkel wat geen gevoelige informatie bevat: de infopagina, de publieke startpagina (<code>home.</code>), de robot-tool, de publieke recepten in Mealie (<code>/g/home</code> met de API-paden <code>/api/explore/</code> en de receptfoto's) en de publieke statuspagina van Uptime Kuma (<code>/status/selfhost</code> met zijn API en afbeeldingen). Bij Mealie blijven het beheer, de rest van de API en het inloggen achter Authelia. Het beheer van Uptime Kuma werkt via <code>/socket.io/</code> en blijft dus afgeschermd. <code>traefik.</code> vereist de groep <code>admins</code>. Het beheerdashboard (<code>beheer.</code>), de rest van Mealie en het beheer van Uptime Kuma vereisen een login. Leden van <code>admins</code> hebben overal een <strong>tweede factor</strong> (TOTP) nodig (<code>two_factor</code>), ook bij het inloggen in Mealie via OIDC.</li>
+          <li><strong>Bewuste uitzondering:</strong> het account <code>lector</code> (voor de evaluatie) zit in <code>admins</code>, maar logt in met enkel een wachtwoord (<code>user:lector</code> → <code>one_factor</code>, ook voor Mealie via een eigen OIDC-autorisatiebeleid). Een tweede factor registreren gaat hier via een bestand op de server, wat voor een externe gebruiker niet werkbaar is. Het risico is beperkt: een sterk wachtwoord, de brute-force-bescherming van Authelia en een account dat na de evaluatie wordt uitgeschakeld (<code>disabled: true</code>).</li>
           <li><strong>Gebruikers</strong> staan in een YAML-bestand met argon2id-hashes van de wachtwoorden. Dat bestand en de secrets (sessie, opslag, JWT, de OIDC-sleutels en het Redis-wachtwoord) staan in <code>authelia/secrets/</code>, dat niet in Git staat. Je maakt ze aan met <code>maak-secrets.sh</code> of <code>maak-secrets.ps1</code>, en Authelia leest ze via <code>*_FILE</code>-omgevingsvariabelen.</li>
           <li>Het domein staat niet in de configuratie. Het wordt ingevuld via de template-filter (<code>X_AUTHELIA_CONFIG_FILTERS=template</code> met <code>{{ env "DOMAIN" }}</code>), zodat dezelfde configuratie lokaal en op de server werkt.</li>
           <li><strong>Sessie</strong>: de cookie geldt voor het hele domein. Je wordt na 2 uur inactiviteit uitgelogd, of na 12 uur in totaal. Met "onthoud mij" blijf je 1 maand ingelogd.</li>
@@ -343,7 +344,8 @@ cp traefik/dynamic/tls-lokaal.yml.example traefik/dynamic/tls-lokaal.yml</pre>
    ┌─────────────────────────┐   faalt ──▶ stop, niets uitgerold
    │ test (runner van GitHub)│
    │ · compose valideren     │
-   │ · robot-image bouwen    │
+   │ · Authelia valideren    │
+   │ · images bouwen         │
    │ · smoketest robot-app   │
    └───────────┬─────────────┘
                │ geslaagd + branch main

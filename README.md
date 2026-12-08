@@ -80,7 +80,7 @@ Lokaal testen kan met `DOMAIN=localtest.me`. Voor de login van Authelia heb je d
 
 ## CI/CD
 
-Bij elke push en pull request draait **test** op een runner van GitHub: de compose-configuratie valideren, het image van de robot-app bouwen en een smoketest uitvoeren.
+Bij elke push en pull request draait **test** op een runner van GitHub: de compose-configuratie en de Authelia-configuratie valideren, de images bouwen en een smoketest van de robot-app uitvoeren. Zo kan een fout in de loginconfiguratie nooit uitgerold worden.
 
 Na een geslaagde test op `main` draait **deploy** op een self-hosted runner op de server, als aparte gebruiker `deploy`. Die job zet `/opt/selfhost` op de geteste commit, voert `docker compose up -d --build --wait` uit, draait de recepten-seed en ruimt oude images op. Pull requests komen nooit op de self-hosted runner.
 
