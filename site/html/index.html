@@ -24,30 +24,25 @@
       <h2>Overzicht</h2>
       <p>Alle diensten draaien als Docker-containers en staan beschreven in één <code>docker-compose.yml</code> in Git. Enkel de reverse proxy Traefik luistert op poort 80 en 443. Alle andere containers hebben geen open poorten en zijn alleen via Traefik bereikbaar. In totaal draaien er 13 containers.</p>
       <pre class="schema">
- Internet
+ Internet ──▶ VPS (HAProxy) ──WireGuard──▶ laptop  (zie Publieke bereikbaarheid)
     │  HTTPS (443)
     ▼
- ┌──────────────────────────┐
- │ Traefik (reverse proxy)  │  Let's Encrypt-certificaten
- │ HTTP → HTTPS redirect    │  security headers
- └────────────┬─────────────┘
+ ┌──────────────────────────┐      forwardAuth  ┌──────────┐   ┌───────┐
+ │ Traefik (reverse proxy)  │ ────────────────▶ │ Authelia │──▶│ Redis │
+ │ Let's Encrypt, headers   │                   │  (auth.) │   └───────┘
+ └────────────┬─────────────┘                   └──────────┘  netwerk: authelia-internal
               │ netwerk: proxy
-      ┌──────┬────────┼─────────┬──────────┬──────────┐
-      ▼      ▼        ▼         ▼          ▼          ▼
-  beheer.  info.   robot.   recepten.   status.   traefik.
- (Homepage)(deze  (Flask-   (Mealie)   (Uptime   (dashboard)
-      │    pagina)  app)        │        Kuma)
-      │                         │ netwerk: mealie-internal (internal)
-      │                         ▼
-      │                     PostgreSQL
-      │ netwerk: socket (internal)
-      ▼
- socket-proxy ──▶ Docker-socket (enkel lezen)
-   ▲
-   └── ook Traefik ontdekt containers via de socket-proxy
+   ┌──────┬───┴───┬─────────┬──────────┬─────────┬─────────┬─────────┐
+   ▼      ▼       ▼         ▼          ▼         ▼         ▼         ▼
+ home.  info.   robot.  recepten.   status.   beheer.  traefik.  backup.
+ (Home- (deze   (Flask) (Mealie)    (Uptime   (Home-   (dash-    (Back-
+ page)  pagina)            │         Kuma)    page)    board)    rest)
+                           │ netwerk: mealie-internal (internal)
+                           ▼
+                       PostgreSQL ◀── backup-dump (nachtelijke dumps)
 
- home. (publieke Homepage) hangt ook aan proxy, maar heeft geen
- toegang tot de socket-proxy en geen API-sleutels.
+ beheer. en Traefik ──▶ socket-proxy (netwerk socket, internal) ──▶ Docker (enkel lezen)
+ home. (publieke Homepage) heeft geen socket-proxy en geen API-sleutels.
       </pre>
       <table>
         <thead>
@@ -84,7 +79,7 @@
           <li><strong>Configuratie via <code>command:</code>-flags</strong> in plaats van een <code>traefik.yml</code>. Zo kan ik variabelen uit <code>.env</code> gebruiken, zoals <code>${ACME_EMAIL}</code>. Traefik kan zelf geen variabelen invullen in zijn configuratiebestand.</li>
           <li><strong><code>exposedbydefault=false</code></strong>: een container wordt pas publiek als hij expliciet het label <code>traefik.enable=true</code> heeft. Een database kan dus nooit per ongeluk online komen.</li>
           <li><strong>Twee entrypoints</strong>: <code>web</code> (80) stuurt alles door naar <code>websecure</code> (443). Op <code>websecure</code> staan voor elke dienst standaard de certresolver en de middleware <code>security-headers</code>.</li>
-          <li><strong>TLS-challenge</strong> voor Let's Encrypt. Standaard gebruik ik de staging-server, om tijdens het testen niet tegen rate limits aan te lopen. In productie zet je <code>ACME_CA_SERVER</code> in <code>.env</code> op de productieserver.</li>
+          <li><strong>TLS-challenge</strong> voor Let's Encrypt. Standaard gebruik ik de staging-server, om tijdens het testen niet tegen rate limits aan te lopen. In productie zet je <code>ACME_CA_SERVER</code> in <code>.env</code> op de productieserver; op mijn server is dat zo, dus de certificaten zijn geldig.</li>
           <li><strong><code>traefik/dynamic/middlewares.yml</code></strong> (file provider) bevat de security headers (HSTS, nosniff, frameDeny, referrer-policy), de forwardAuth naar Authelia en een <code>ratelimit</code> voor de publieke diensten (gemiddeld 10 aanvragen per seconde per IP, pieken tot 30). Daarnaast verplicht het minimaal TLS 1.2 en zet het <code>sniStrict</code> aan: wie een onbekende hostnaam vraagt, krijgt geen certificaat.</li>
           <li>Het <strong>dashboard</strong> staat op <code>traefik.</code> en zit achter Authelia. Enkel gebruikers in de groep <code>admins</code> krijgen toegang, met wachtwoord én TOTP.</li>
           <li>De middleware <code>authelia</code> (forwardAuth) staat in <code>middlewares.yml</code>. Elke router die beschermd moet worden, krijgt het label <code>middlewares=authelia@file</code>.</li>
@@ -100,7 +95,7 @@
         <p>Mijn diensten bevatten persoonlijke gegevens: recepten, de status van mijn server en het beheer van Traefik. Elke dienst heeft een eigen login, maar die zijn niet allemaal even sterk, en sommige diensten, zoals de robot-tool en Homepage, hebben er geen. Met Authelia staat er één degelijke loginlaag voor alles, met bescherming tegen brute force en tweestapsverificatie.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
-          <li><strong>Toegangsregels</strong> (<code>access_control</code>): de standaard is <code>deny</code>. Publiek (<code>bypass</code>) is enkel wat geen gevoelige informatie bevat: de infopagina, de publieke startpagina (<code>home.</code>), de robot-tool, de publieke recepten in Mealie (<code>/g/home</code> met de API-paden <code>/api/explore/</code> en de receptfoto's) en de publieke statuspagina van Uptime Kuma (<code>/status/selfhost</code> met zijn API en afbeeldingen). Bij Mealie blijven het beheer, de rest van de API en het inloggen achter Authelia. Het beheer van Uptime Kuma werkt via <code>/socket.io/</code> en blijft dus afgeschermd. <code>traefik.</code> vereist de groep <code>admins</code>. Het beheerdashboard (<code>beheer.</code>), de rest van Mealie en het beheer van Uptime Kuma vereisen een login. Leden van <code>admins</code> hebben overal een <strong>tweede factor</strong> (TOTP) nodig (<code>two_factor</code>), ook bij het inloggen in Mealie via OIDC.</li>
+          <li><strong>Toegangsregels</strong> (<code>access_control</code>): de standaard is <code>deny</code>. Publiek (<code>bypass</code>) is enkel wat geen gevoelige informatie bevat: de infopagina, de publieke startpagina (<code>home.</code>), de robot-tool, de publieke recepten in Mealie (<code>/g/home</code> met de API-paden <code>/api/explore/</code> en de receptfoto's) en de publieke statuspagina van Uptime Kuma (<code>/status/selfhost</code> met zijn API en afbeeldingen). Bij Mealie blijven het beheer, de rest van de API en het inloggen achter Authelia. Het beheer van Uptime Kuma werkt via <code>/socket.io/</code> en blijft dus afgeschermd. <code>traefik.</code> en <code>backup.</code> vereisen de groep <code>admins</code>; alle andere gebruikers worden er geweigerd (<code>deny</code>), ook als ze ingelogd zijn. Het beheerdashboard (<code>beheer.</code>), de rest van Mealie en het beheer van Uptime Kuma vereisen een login. Leden van <code>admins</code> hebben overal een <strong>tweede factor</strong> (TOTP) nodig (<code>two_factor</code>), ook bij het inloggen in Mealie via OIDC.</li>
           <li><strong>Bewuste uitzondering:</strong> het account <code>lector</code> (voor de evaluatie) zit in <code>admins</code>, maar logt in met enkel een wachtwoord (<code>user:lector</code> → <code>one_factor</code>, ook voor Mealie via een eigen OIDC-autorisatiebeleid). Een tweede factor registreren gaat hier via een bestand op de server, wat voor een externe gebruiker niet werkbaar is. Het risico is beperkt: een sterk wachtwoord, de brute-force-bescherming van Authelia en een account dat na de evaluatie wordt uitgeschakeld (<code>disabled: true</code>).</li>
           <li><strong>Gebruikers</strong> staan in een YAML-bestand met argon2id-hashes van de wachtwoorden. Dat bestand en de secrets (sessie, opslag, JWT, de OIDC-sleutels en het Redis-wachtwoord) staan in <code>authelia/secrets/</code>, dat niet in Git staat. Je maakt ze aan met <code>maak-secrets.sh</code> of <code>maak-secrets.ps1</code>, en Authelia leest ze via <code>*_FILE</code>-omgevingsvariabelen.</li>
           <li>Het domein staat niet in de configuratie. Het wordt ingevuld via de template-filter (<code>X_AUTHELIA_CONFIG_FILTERS=template</code> met <code>{{ env "DOMAIN" }}</code>), zodat dezelfde configuratie lokaal en op de server werkt.</li>
@@ -166,7 +161,7 @@
           <li><strong>Inloggen gaat via Authelia (OpenID Connect).</strong> Mealie stuurt je meteen door (<code>OIDC_AUTO_REDIRECT</code>), maakt bij de eerste login je gebruiker aan, en wie in de groep <code>admins</code> zit, wordt beheerder. <code>ALLOW_SIGNUP=false</code>: vreemden kunnen geen lokaal account aanmaken.</li>
           <li><strong>Publieke recepten.</strong> Bezoekers kunnen zonder login de recepten bekijken op <code>/g/home</code>. Authelia laat daarvoor enkel de publieke pagina's door, met de API-paden die ze nodig hebben (<code>/api/explore/</code>, de receptfoto's en de bestanden van de frontend). Het beheer, de rest van de API en het inloggen blijven achter de login. In Mealie zelf zijn de groep en het huishouden niet privé, en zijn de recepten als publiek gemarkeerd.</li>
           <li><strong>Recepten-seed</strong>: mijn recepten staan als code in <code>mealie-seed/</code>. De container <code>mealie-seed</code> (profiel <code>seed</code>) zet ze via de API van Mealie in de database. Bestaande recepten worden overgeslagen, dus hij mag meermaals draaien. Per recept uploadt hij ook een afbeelding uit <code>mealie-seed/afbeeldingen/</code>, maar enkel als het recept nog geen afbeelding heeft. Een foto die ik zelf in Mealie zet, wordt dus nooit overschreven. De pipeline draait hem na elke deploy. Hij zit enkel op <code>mealie-internal</code> en heeft dus geen internet nodig. Wil ik een recept toevoegen, dan zet ik het in <code>mealie-seed/</code> en push ik: de pipeline doet de rest.</li>
-          <li>De volumes <code>mealie-data</code> (afbeeldingen en geheime sleutels) en <code>mealie-db</code> (database) moeten allebei in de backup.</li>
+          <li>Backup: de database via een nachtelijke <code>pg_dump</code> (container <code>backup-dump</code>), en het volume <code>mealie-data</code> (afbeeldingen en geheime sleutels) rechtstreeks. Zie <a href="#backups">Backups</a>.</li>
         </ul>
       </article>
 
@@ -200,7 +195,7 @@
         <h4>Technische opmerkingen</h4>
         <ul>
           <li>Ik gebruik de <code>-slim</code>-variant van het image. Die bevat geen ingebouwde MariaDB of Chromium, wat ik niet nodig heb met de standaard SQLite-database. Het image is daardoor een stuk kleiner.</li>
-          <li>De data (monitors, geschiedenis, account) staat in het volume <code>uptime-kuma-data</code> en moet mee in de backup.</li>
+          <li>De data (monitors, geschiedenis, account) staat in SQLite in het volume <code>uptime-kuma-data</code>. Die gaat elke nacht mee in de backup via <code>sqlite3 .backup</code>.</li>
           <li>Uptime Kuma zit op het <code>proxy</code>-netwerk. Zo kan het de diensten zowel intern (bv. <code>http://mealie:9000</code>) als via hun publieke URL controleren. Die tweede controle test ook Traefik, de certificaten en de tunnel.</li>
           <li>De statuspagina heeft de slug <code>selfhost</code>. De widget op Homepage leest die uit.</li>
           <li><strong>Ingestelde monitors</strong> (type HTTP(s), interval 60 s, 2 retries). Intern altijd met <code>http://</code>, want TLS gebeurt pas in Traefik:
@@ -213,6 +208,7 @@
                 <tr><td>Traefik</td><td><code>http://traefik:8080/ping</code></td></tr>
                 <tr><td>Homepage (beheer)</td><td><code>http://homepage:3000</code></td></tr>
                 <tr><td>Infopagina (publiek)</td><td><code>https://info.vincent.devoogd.be</code></td></tr>
+                <tr><td>Backup lokaal / Backup Azure</td><td>type <em>Push</em>, interval 25 uur (Backrest meldt zich na elke geslaagde backup)</td></tr>
               </tbody>
             </table>
             De Mealie-database wordt niet rechtstreeks gemonitord. Ze zit op een intern netwerk waar Uptime Kuma niet bij kan, en als ze uitvalt, gaat de monitor van Mealie op rood. De monitor op de publieke URL van de infopagina test meteen de hele keten: DNS, de VPS, de tunnel, Traefik en het certificaat.</li>
@@ -243,7 +239,7 @@
         <p>De server is een oude laptop thuis. Een kapotte schijf, een verkeerd commando of een mislukte update kan mijn recepten en instellingen wissen. De code staat in Git, maar de data niet. Met Backrest kan ik de backups plannen, opvolgen en terugzetten via een webinterface, zonder alles met de hand te scripten.</p>
         <h4>Technische opmerkingen</h4>
         <ul>
-          <li><strong>Eerst dumpen, dan back-uppen.</strong> Een database kopiëren terwijl ze draait, kan een kapotte kopie opleveren. Daarom maakt <code>backup-dump</code> om 02:30 een <code>pg_dump</code> van Mealie en een <code>sqlite3 .backup</code> van Uptime Kuma en Authelia. Pas als alle dumps gelukt zijn, vervangen ze de vorige. Backrest neemt ze om 03:00 mee.</li>
+          <li><strong>Eerst dumpen, dan back-uppen.</strong> Een database kopiëren terwijl ze draait, kan een kapotte kopie opleveren. Daarom maakt <code>backup-dump</code> om 02:30 een <code>pg_dump</code> van Mealie en een <code>sqlite3 .backup</code> van Uptime Kuma en Authelia. Pas als alle dumps gelukt zijn, vervangen ze de vorige. Backrest neemt ze om 03:00 (lokaal) en 03:30 (Azure) mee.</li>
           <li><code>backup-dump</code> is gebouwd op <code>postgres:17-alpine</code>, zodat <code>pg_dump</code> dezelfde versie heeft als de database. Hij zit enkel op het interne netwerk <code>mealie-internal</code>, heeft een read-only bestandssysteem en alleen de capability <code>DAC_OVERRIDE</code>, om de SQLite-bestanden te lezen. Zijn healthcheck wordt rood als de laatste geslaagde dump ouder is dan 26 uur.</li>
           <li>Backrest krijgt alles wat het moet back-uppen <strong>read-only</strong>: de dumps, het volume <code>mealie-data</code> (foto's en sleutels), <code>.env</code> en <code>authelia/secrets/</code>. Het kan dus niets van de live data aanpassen.</li>
           <li>De webinterface staat op <code>backup.</code> en is enkel bereikbaar voor de groep <code>admins</code>, met TOTP. Alle andere gebruikers worden geweigerd.</li>
@@ -291,15 +287,16 @@ cp traefik/dynamic/tls-lokaal.yml.example traefik/dynamic/tls-lokaal.yml</pre>
           Certificaten en <code>tls-lokaal.yml</code> staan niet in Git. Op de server is deze stap niet nodig, want daar regelt Let's Encrypt de certificaten.</li>
         <li>Alles starten:
           <pre>docker compose up -d --build</pre>
-          Compose bouwt het image van de robot-app, haalt de andere (vastgepinde) images op, maakt de netwerken en volumes aan en start de containers in de juiste volgorde.</li>
+          Compose bouwt de images van de robot-app en <code>backup-dump</code>, haalt de andere (vastgepinde) images op, maakt de netwerken en volumes aan en start de containers in de juiste volgorde.</li>
         <li>Controleren met <code>docker compose ps</code>. Alle containers moeten <em>healthy</em> zijn.</li>
-        <li>De diensten zijn bereikbaar op <code>https://home.&lt;DOMAIN&gt;</code> (de publieke startpagina), <code>beheer.</code> (het beheerdashboard met links naar alles), <code>info.</code>, <code>robot.</code>, <code>recepten.</code>, <code>status.</code> en <code>traefik.</code>.</li>
+        <li>De diensten zijn bereikbaar op <code>https://home.&lt;DOMAIN&gt;</code> (de publieke startpagina), <code>beheer.</code> (het beheerdashboard met links naar alles), <code>info.</code>, <code>robot.</code>, <code>recepten.</code>, <code>status.</code>, <code>traefik.</code>, <code>backup.</code> en <code>auth.</code>.</li>
         <li>Eerste configuratie:
           <ul>
             <li><strong>Authelia:</strong> bij de eerste login vraagt Authelia om een tweede factor te registreren (TOTP). De bevestigingscode staat in <code>/data/notification.txt</code> in de container.</li>
             <li><strong>Mealie:</strong> log in via Authelia. Als lid van <code>admins</code> word je beheerder. Verwijder het standaardaccount van Mealie (<code>changeme@example.com</code>). Maak een API-token aan (<em>Profiel → API Tokens</em>), zet het als <code>MEALIE_API_KEY</code> in <code>.env</code> en voer <code>docker compose --profile seed run --rm mealie-seed</code> uit voor de recepten.</li>
             <li><strong>Uptime Kuma:</strong> maak meteen het beheerdersaccount aan. Voeg daarna een HTTP-monitor toe per dienst en een statuspagina met de slug <code>selfhost</code>, en zet de eigen login uit.</li>
             <li>Voer opnieuw <code>docker compose up -d</code> uit, zodat Homepage het Mealie-token oppikt.</li>
+            <li><strong>Backrest</strong> (<code>backup.</code>): instance-ID <code>selfhost</code>, eigen login uit (Authelia staat ervoor). Twee repositories: <code>lokaal</code> (<code>/lokaal/restic</code>) en <code>azure</code> (<code>azure:selfhost-backup:/</code> met <code>AZURE_ACCOUNT_NAME</code> en <code>AZURE_ACCOUNT_KEY</code> als env-vars). Twee plannen op <code>/bron</code> (03:00 en 03:30, retentie 7/4/6), elk met een hook <code>CONDITION_SNAPSHOT_SUCCESS</code> die de push-URL van Uptime Kuma aanroept via <code>http://uptime-kuma:3001</code>. Het wachtwoord van de repositories gaat in een wachtwoordmanager.</li>
           </ul>
         </li>
       </ol>
@@ -360,7 +357,7 @@ cp traefik/dynamic/tls-lokaal.yml.example traefik/dynamic/tls-lokaal.yml</pre>
    └─────────────────────────┘
       </pre>
       <ul>
-        <li><strong>test</strong> draait bij elke push en pull request op een runner van GitHub. Die job controleert of <code>docker-compose.yml</code> geldig is, bouwt het image van de robot-app en start het om te controleren dat de app antwoordt. Faalt een stap, dan wordt er niets uitgerold.</li>
+        <li><strong>test</strong> draait bij elke push en pull request op een runner van GitHub. Die job controleert of <code>docker-compose.yml</code> geldig is, valideert de Authelia-configuratie met het echte Authelia-image (zodat een fout in de login nooit live gaat), bouwt de images van de robot-app en <code>backup-dump</code>, en start de robot-app om te controleren dat ze antwoordt. Faalt een stap, dan wordt er niets uitgerold.</li>
         <li><strong>deploy</strong> draait enkel na een geslaagde test op <code>main</code>, en op een <em>self-hosted runner</em> op mijn eigen server. Die runner maakt zelf een uitgaande verbinding met GitHub. Daardoor hoeft er geen SSH-poort open te staan en hoeft GitHub mijn server niet te kunnen bereiken. Dat werkt dus ook voor een server thuis achter NAT.</li>
         <li>De deploy zet de code in de deploymap exact op de geteste commit (<code>git reset --hard &lt;sha&gt;</code>). Daarna wacht <code>docker compose up --wait</code> tot alle containers <em>healthy</em> zijn. Lukt dat niet binnen 3 minuten, dan wordt de job rood. Daarna zet de recepten-seed nieuwe recepten in Mealie.</li>
         <li><code>.env</code> staat enkel op de server in de deploymap en wordt door de pipeline nooit aangeraakt. Secrets komen dus nooit in GitHub terecht.</li>
@@ -425,10 +422,10 @@ sudo cat /home/deploy/.ssh/selfhost_deploy.pub</pre>
 
       <h3>Terugzetten</h3>
       <ol>
-        <li>Open <code>backup.</code>, kies de repository en de snapshot, en zet de gewenste map terug naar <code>/tmp/restore</code> in de container.</li>
+        <li>Open <code>backup.</code>, kies de repository en de snapshot, en zet de gewenste map terug naar <code>/lokaal/restore</code>. Backrest stelt standaard een pad binnen zijn eigen container voor; dat vervang je. Op de server staan de bestanden dan in <code>/srv/backups/selfhost/restore/</code>.</li>
         <li><strong>Mealie-database</strong> terugzetten:
           <pre>docker compose stop mealie
-docker cp backrest:/tmp/restore/bron/dumps/mealie.dump .
+cp "$(sudo find /srv/backups/selfhost/restore -name mealie.dump | head -1)" .
 docker compose cp mealie.dump mealie-db:/tmp/
 docker compose exec mealie-db pg_restore -U mealie -d mealie --clean --if-exists /tmp/mealie.dump
 docker compose start mealie</pre></li>
@@ -453,11 +450,11 @@ docker compose start mealie</pre></li>
         <li>Containers worden pas publiek met <code>traefik.enable=true</code>. Interne diensten zitten op een eigen intern netwerk.</li>
         <li>Geen enkele publieke dienst heeft de Docker-socket. Enkel de socket-proxy heeft er toegang toe, en die laat alleen lezende calls door.</li>
         <li>Secrets staan in <code>.env</code>, niet in Git. Ze zitten wel versleuteld in de backup.</li>
-        <li>Alle containers hebben <code>no-new-privileges</code>. Waar het kan, draaien ze ook zonder extra rechten (<code>cap_drop: ALL</code>), als non-root en met een read-only bestandssysteem: de robot-app, de infopagina en de seed.</li>
+        <li>Alle containers hebben <code>no-new-privileges</code>. Waar het kan, draaien ze ook zonder extra rechten (<code>cap_drop: ALL</code>): de robot-app (non-root), de infopagina, de seed en <code>backup-dump</code> (enkel <code>DAC_OVERRIDE</code>). De infopagina, de seed en <code>backup-dump</code> hebben bovendien een read-only bestandssysteem.</li>
         <li>Alle image-versies zijn vastgepind, dus een update gebeurt bewust en niet per ongeluk.</li>
-        <li>Elke container heeft een healthcheck, of wacht op die van zijn afhankelijkheden.</li>
+        <li>Bijna elke container heeft een healthcheck (in compose of ingebouwd in het image); containers wachten met <code>depends_on: service_healthy</code> op hun afhankelijkheden. De socket-proxy en Backrest hebben er geen.</li>
         <li>Elke container heeft een geheugenlimiet (<code>mem_limit</code>) en een maximum aantal processen (<code>pids_limit</code>). Zo kan één dienst die op hol slaat de rest van de server niet meetrekken.</li>
-        <li>Beheerders loggen in met wachtwoord én TOTP. Publieke diensten hebben grenzen op hun invoer en een rate limit.</li>
+        <li>Beheerders loggen in met wachtwoord én TOTP (behalve het tijdelijke lectoraccount, zie Authelia). Publieke diensten hebben grenzen op hun invoer en een rate limit.</li>
         <li>TLS vanaf versie 1.2, met <code>sniStrict</code>: wie een onbekende hostnaam vraagt, krijgt geen certificaat. SSL Labs en securityheaders.com geven allebei A+.</li>
         <li>De VPS heeft <code>fail2ban</code> en geen root-login. De laptop laat via de tunnel enkel 80 en 443 binnen (<code>ufw</code>).</li>
         <li>De CI/CD-runner draait als aparte gebruiker <code>deploy</code>, zonder sudo en zonder toegang tot mijn persoonlijke bestanden.</li>
