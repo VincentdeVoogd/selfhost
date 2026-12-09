@@ -401,7 +401,7 @@ sudo cat /home/deploy/.ssh/selfhost_deploy.pub</pre>
       <table>
         <thead><tr><th>Wat</th><th>Waarom</th><th>Hoe</th></tr></thead>
         <tbody>
-          <tr><td>Mealie-database</td><td>recepten, plannen, gebruikers</td><td><code>pg_dump</code> (custom formaat)</td></tr>
+          <tr><td>Mealie-database</td><td>recepten, plannen, gebruikers</td><td><code>pg_dump</code> (custom formaat) + <code>mealie.meta</code> met het aantal recepten en een SHA-256-checksum</td></tr>
           <tr><td><code>mealie-data</code></td><td>receptfoto's en sleutels van Mealie</td><td>volume, read-only</td></tr>
           <tr><td>Uptime Kuma</td><td>monitors, statuspagina, geschiedenis</td><td><code>sqlite3 .backup</code></td></tr>
           <tr><td>Authelia</td><td>TOTP-registraties, versleutelde opslag</td><td><code>sqlite3 .backup</code></td></tr>
@@ -437,9 +437,11 @@ docker compose start mealie</pre></li>
       <ol>
         <li>In Backrest kies ik een snapshot (lokaal of uit Azure) en zet ik de map <code>/bron/dumps</code> terug naar <code>/lokaal/restore-test</code>. Let op: Backrest stelt standaard een pad binnen zijn eigen container voor; dat vervang ik.</li>
         <li>In GitHub start ik <em>Actions → Restore-test → Run workflow</em>. De workflow draait op de server en zet <code>mealie.dump</code> terug in een <strong>tijdelijke, losse PostgreSQL-container</strong> zonder netwerk, dus nooit in de echte database.</li>
-        <li>Hij telt de recepten in de teruggezette database, vergelijkt met de live database en toont het resultaat in de samenvatting van de run. Daarna ruimt hij de tijdelijke container en de teruggezette bestanden op.</li>
+        <li>Hij controleert de backup <strong>tegen zijn eigen gegevens</strong>: <code>backup-dump</code> legt bij elke dump in <code>mealie.meta</code> vast hoeveel recepten erin zitten en wat de SHA-256-checksum is. De test controleert dat de checksum van de teruggezette dump klopt (niet beschadigd in Azure of onderweg), dat <code>pg_restore</code> zonder fouten lukt en dat er na het terugzetten precies evenveel recepten zijn. Daarna ruimt hij de tijdelijke container en de teruggezette bestanden op.</li>
+        <li><strong>Waarom niet vergelijken met de live database?</strong> Die kan zelf net het probleem zijn (verdwenen recepten, een kapotte database), en ze verandert sowieso na de backup. De test raakt de live database dus niet aan en werkt ook als Mealie of PostgreSQL plat ligt – net het moment waarop je een backup nodig hebt.</li>
+        <li>Om te vermijden dat er tijdens de dump een recept bijkomt, telt <code>backup-dump</code> de recepten voor en na <code>pg_dump</code>; verschillen ze, dan maakt hij de dump opnieuw.</li>
       </ol>
-      <p><strong>Resultaat op 7 december 2026:</strong> een snapshot uit <strong>Azure</strong> (plan <code>nachtelijk-azure</code>) teruggezet en getest. De teruggezette database bevat <strong>34 recepten</strong>, evenveel als de live database. Daarmee is de hele keten bewezen: dump → versleutelde backup → Azure → terugzetten → werkende database. Elke volgende test staat in de geschiedenis van de workflow op GitHub.</p>
+      <p><strong>Resultaat op 7 december 2026:</strong> een snapshot uit <strong>Azure</strong> (plan <code>nachtelijk-azure</code>) teruggezet en getest. De teruggezette database bevatte <strong>34 recepten</strong>, evenveel als de live database (eerste versie van de test, die nog met de live database vergeleek). Daarmee is de hele keten bewezen: dump → versleutelde backup → Azure → terugzetten → werkende database. Elke volgende test staat in de geschiedenis van de workflow op GitHub.</p>
     </section>
 
     <section id="beveiliging">

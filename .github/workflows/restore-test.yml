@@ -6,7 +6,9 @@
 #   2. Deze workflow manueel starten (Actions -> Restore-test -> Run workflow).
 #
 # De workflow zet mealie.dump terug in een tijdelijke, losse PostgreSQL-container
-# (niet in de echte database), telt de recepten en vergelijkt met de live database.
+# (niet in de echte database) en controleert de checksum en het aantal recepten
+# tegen mealie.meta. De live database wordt niet aangeraakt: de test werkt dus
+# ook als Mealie of PostgreSQL plat ligt.
 # Daarna wordt alles opgeruimd.
 name: Restore-test
 
@@ -54,24 +56,41 @@ jobs:
           docker exec "$NAAM" ls -l "$(dirname "$DUMP")"
           docker exec "$NAAM" pg_restore -U mealie -d mealie --no-owner --exit-on-error "$DUMP"
 
-      - name: Recepten tellen en vergelijken
+      - name: Backup controleren tegen zijn eigen gegevens
         run: |
-          TERUG=$(docker exec "$NAAM" psql -U mealie -d mealie -tAc "select count(*) from recipes")
-          LIVE=$(docker exec mealie-db psql -U mealie -d mealie -tAc "select count(*) from recipes")
-          echo "Recepten in de teruggezette backup: $TERUG"
-          echo "Recepten in de live database:       $LIVE"
+          # Vergelijkt NIET met de live database (die kan zelf het probleem zijn),
+          # maar met mealie.meta: wat backup-dump vastlegde toen de dump gemaakt werd.
+          DUMP=$(docker exec "$NAAM" find /restore -name mealie.dump | head -1)
+          META="$(dirname "$DUMP")/mealie.meta"
+          if ! docker exec "$NAAM" test -f "$META"; then
+            echo "::error::Geen mealie.meta naast de dump. Deze snapshot is van voor de aanpassing; neem een recentere."
+            exit 1
+          fi
+          docker exec "$NAAM" cat "$META"
+          VERWACHT_SHA=$(docker exec "$NAAM" sed -n 's/^SHA256=//p' "$META")
+          VERWACHT_N=$(docker exec "$NAAM" sed -n 's/^RECEPTEN=//p' "$META")
+          GEMAAKT=$(docker exec "$NAAM" sed -n 's/^GEMAAKT=//p' "$META")
+          ECHT_SHA=$(docker exec "$NAAM" sha256sum "$DUMP" | cut -d' ' -f1)
+          ECHT_N=$(docker exec "$NAAM" psql -U mealie -d mealie -tAc "select count(*) from recipes")
           echo "Enkele teruggezette recepten:"
           docker exec "$NAAM" psql -U mealie -d mealie -tAc "select name from recipes order by name limit 5"
+
+          [ "$ECHT_SHA" = "$VERWACHT_SHA" ] && SHA_OK="✅" || SHA_OK="❌"
+          [ "$ECHT_N" = "$VERWACHT_N" ] && N_OK="✅" || N_OK="❌"
           {
             echo "### Restore-test"
-            echo "| | Recepten |"
-            echo "|---|---|"
-            echo "| Teruggezette backup | $TERUG |"
-            echo "| Live database | $LIVE |"
+            echo "Dump gemaakt op **$GEMAAKT**. Teruggezet met \`pg_restore\` zonder fouten ✅"
+            echo ""
+            echo "| Controle | Bij het maken | Na het terugzetten | |"
+            echo "|---|---|---|---|"
+            echo "| SHA-256 van de dump | \`${VERWACHT_SHA:0:16}…\` | \`${ECHT_SHA:0:16}…\` | $SHA_OK |"
+            echo "| Aantal recepten | $VERWACHT_N | $ECHT_N | $N_OK |"
           } >> "$GITHUB_STEP_SUMMARY"
-          if [ "$TERUG" -lt 1 ]; then
-            echo "::error::De teruggezette database bevat geen recepten"; exit 1
-          fi
+
+          if [ "$SHA_OK" != "✅" ]; then echo "::error::Checksum klopt niet: de dump is beschadigd"; exit 1; fi
+          if [ "$N_OK" != "✅" ]; then echo "::error::Aantal recepten klopt niet ($ECHT_N i.p.v. $VERWACHT_N)"; exit 1; fi
+          if [ "$ECHT_N" -lt 1 ]; then echo "::error::De backup bevat geen recepten"; exit 1; fi
+          echo "Backup in orde: checksum en aantal recepten kloppen."
 
       - name: Opruimen
         if: always()
