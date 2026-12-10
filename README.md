@@ -11,7 +11,7 @@ De volledige uitleg per dienst (doel, motivatie, technische keuzes) en de beveil
 - **Startpunt:** <https://info.vincent.devoogd.be> – documentatie van de setup, met links naar alle diensten.
 - **Publiek (zonder login):** <https://home.vincent.devoogd.be>, <https://robot.vincent.devoogd.be>, <https://recepten.vincent.devoogd.be/g/home>, <https://status.vincent.devoogd.be/status/selfhost>.
 - **Met login:** <https://beheer.vincent.devoogd.be> (beheerdashboard), <https://traefik.vincent.devoogd.be>, <https://backup.vincent.devoogd.be>, <https://recepten.vincent.devoogd.be>, <https://status.vincent.devoogd.be>.
-- **Gebruikersnaam en wachtwoord** staan in de inzending zelf, niet in deze repo (alles in Git blijft in de geschiedenis staan). Het account `lector` zit in de groep `admins` en ziet dus alles. Het heeft bewust geen tweede factor nodig; zie de infopagina onder Authelia.
+- **Gebruikersnaam en wachtwoord** staan in `LOGIN.md` in de ingediende tar, niet in Git (alles in Git blijft in de geschiedenis staan). Het account `lector` zit in de groep `admins` en ziet dus alles. Het heeft bewust geen tweede factor nodig; zie de infopagina onder Authelia.
 
 ## Diensten
 
