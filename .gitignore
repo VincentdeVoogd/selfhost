@@ -21,3 +21,6 @@ authelia/secrets/
 traefik/certs/*
 !traefik/certs/.gitkeep
 traefik/dynamic/tls-lokaal.yml
+
+# Enkel in de ingediende zip, nooit in Git
+SECRETS.md

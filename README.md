@@ -109,7 +109,7 @@ Om 02:30 maakt `backup-dump` consistente dumps van de databases (`pg_dump` voor 
 
 ## Secrets
 
-Geen enkel secret staat in Git (`.gitignore`: `.env`, `authelia/secrets/`, private sleutels). Gewone omgevingsvariabelen staan met uitleg in [`.env.example`](.env.example). Dit zijn de secrets, waar ze staan en hoe je ze aanmaakt:
+Geen enkel secret staat in Git (`.gitignore`: `.env`, `authelia/secrets/`, private sleutels). **De waarden staan in `SECRETS.md`, dat enkel in de ingediende zip zit** (naast de echte `.env` en `authelia/secrets/`), niet in Git. Gewone omgevingsvariabelen staan met uitleg in [`.env.example`](.env.example). Dit zijn de secrets, waar ze staan en hoe je ze aanmaakt:
 
 | Secret | Waar | Hoe aanmaken |
 |---|---|---|
