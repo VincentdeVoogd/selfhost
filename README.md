@@ -6,6 +6,13 @@ Mijn self-hosted setup voor het vak DevOps (AP Hogeschool Antwerpen): 13 Docker-
 
 De volledige uitleg per dienst (doel, motivatie, technische keuzes) en de beveiliging staat op de infopagina: **<https://info.vincent.devoogd.be>**. Deze README is de korte versie voor wie de repo opent.
 
+## Bekijken (voor de lectoren)
+
+- **Startpunt:** <https://info.vincent.devoogd.be> – documentatie van de setup, met links naar alle diensten.
+- **Publiek (zonder login):** <https://home.vincent.devoogd.be>, <https://robot.vincent.devoogd.be>, <https://recepten.vincent.devoogd.be/g/home>, <https://status.vincent.devoogd.be/status/selfhost>.
+- **Met login:** <https://beheer.vincent.devoogd.be> (beheerdashboard), <https://traefik.vincent.devoogd.be>, <https://backup.vincent.devoogd.be>, <https://recepten.vincent.devoogd.be>, <https://status.vincent.devoogd.be>.
+- **Gebruikersnaam en wachtwoord** staan in de inzending zelf, niet in deze repo (alles in Git blijft in de geschiedenis staan). Het account `lector` zit in de groep `admins` en ziet dus alles. Het heeft bewust geen tweede factor nodig; zie de infopagina onder Authelia.
+
 ## Diensten
 
 | Subdomein | Dienst | Toegang |
@@ -99,3 +106,62 @@ Een recept toevoegen = het in `mealie-seed/extra.py` zetten, eventueel met een a
 ## Backups
 
 Om 02:30 maakt `backup-dump` consistente dumps van de databases (`pg_dump` voor Mealie, `sqlite3 .backup` voor Uptime Kuma en Authelia). Om 03:00 neemt Backrest (restic) die dumps, `mealie-data`, `.env` en `authelia/secrets/` mee in een versleutelde backup naar een lokale map (`/srv/backups/selfhost`) en naar Azure Blob Storage (offsite). Bewaard worden 7 dagelijkse, 4 wekelijkse en 6 maandelijkse snapshots. Na elke geslaagde backup meldt Backrest zich bij een push-monitor in Uptime Kuma. De workflow **Restore-test** zet een teruggezette dump in een tijdelijke database en controleert hem tegen zijn eigen gegevens (`mealie.meta`: SHA-256-checksum en aantal recepten bij het maken), zonder de live database aan te raken. Hoe je terugzet, staat op de infopagina.
+
+## Secrets
+
+Geen enkel secret staat in Git (`.gitignore`: `.env`, `authelia/secrets/`, private sleutels). Gewone omgevingsvariabelen staan met uitleg in [`.env.example`](.env.example). Dit zijn de secrets, waar ze staan en hoe je ze aanmaakt:
+
+| Secret | Waar | Hoe aanmaken |
+|---|---|---|
+| `MEALIE_DB_PASSWORD` | `.env` | zelf kiezen, bv. `openssl rand -base64 24` |
+| `MEALIE_API_KEY` | `.env` | in Mealie: Profiel → API Tokens (na de eerste login) |
+| `MEALIE_OIDC_CLIENT_SECRET` | `.env` (+ pbkdf2-hash in `authelia/secrets/oidc_mealie_secret.digest`) | `authelia/maak-secrets.sh` |
+| `AUTHELIA_REDIS_PASSWORD` | `.env` + `authelia/secrets/redis_password` | `authelia/maak-secrets.sh` |
+| sessie-, opslag-, JWT- en HMAC-secret | `authelia/secrets/` | `authelia/maak-secrets.sh` |
+| RSA-sleutel voor OIDC-tokens | `authelia/secrets/oidc_jwks.key` | `authelia/maak-secrets.sh` |
+| gebruikers + argon2id-hashes | `authelia/secrets/users_database.yml` | `authelia/maak-secrets.sh` (eerste gebruiker), extra gebruikers zie hieronder |
+| WireGuard-private sleutels | `/etc/wireguard/vps.key` en `/etc/wireguard/laptop.key` (op de machines zelf) | `wg genkey` |
+| SSH-sleutel van de VPS | enkel op mijn pc | aangemaakt door Azure bij het maken van de VM |
+| deploy key (enkel lezen) | `/home/deploy/.ssh/selfhost_deploy` op de server | `ssh-keygen -t ed25519`, publieke sleutel in GitHub → Deploy keys |
+| Azure Storage account key | enkel in Backrest (env-var `AZURE_ACCOUNT_KEY` van de repository `azure`) | Azure-portal → opslagaccount → Access keys |
+| wachtwoord van de restic-repositories | Backrest + mijn wachtwoordmanager | zelf kiezen bij het aanmaken van de repository |
+| push-tokens van Uptime Kuma | hooks in Backrest | aangemaakt door Uptime Kuma bij een push-monitor |
+
+Alle secrets op de server zitten versleuteld in de backup (restic).
+
+## Manuele stappen
+
+Alles in Docker wordt door Git en de pipeline beheerd. Deze stappen gebeuren eenmalig met de hand:
+
+**Infrastructuur**
+1. **DNS:** A-records `vincent` en `*.vincent` van `devoogd.be` naar het IP van de VPS (68.210.96.43).
+2. **Azure-VPS** (Ubuntu 24.04): NSG met enkel 22/tcp, 80/tcp, 443/tcp en 51820/udp open.
+3. **WireGuard:** sleutels maken met `wg genkey | tee x.key | wg pubkey`, `vps/wg0.conf` en `laptop/wg0.conf` naar `/etc/wireguard/wg0.conf` kopiëren, de publieke sleutels invullen, `systemctl enable --now wg-quick@wg0` op beide machines.
+4. **HAProxy** op de VPS: `apt install haproxy`, `vps/haproxy.cfg` naar `/etc/haproxy/haproxy.cfg`, `systemctl restart haproxy`.
+5. **VPS harden:** `PermitRootLogin no` in `/etc/ssh/sshd_config.d/99-hardening.conf`; `fail2ban` met een `jail.local` voor sshd (5 pogingen / 10 min, 1 uur ban, oplopend).
+6. **Firewall op de laptop (ufw):** standaard inkomend weigeren; SSH enkel vanaf het thuisnetwerk; op `wg0` enkel 80 en 443.
+
+**Server en pipeline** (details op de infopagina, sectie *Server eenmalig klaarzetten*)
+7. Gebruiker `deploy` (geen sudo, groep `docker`), `/opt/selfhost` van `deploy`, deploy key, repo clonen.
+8. `.env` invullen en `./authelia/maak-secrets.sh` uitvoeren.
+9. Self-hosted runner installeren als `deploy` met label `selfhost`, als service; repo-variabele `DEPLOY_ENABLED=true`.
+10. `docker compose up -d --build` (daarna doet de pipeline dit bij elke push).
+
+**Eerste configuratie in de diensten** (zit daarna in de volumes en dus in de backup)
+11. **Authelia:** bij de eerste login een tweede factor (TOTP) registreren; de bevestigingscode staat in `docker compose exec authelia cat /data/notification.txt`.
+12. **Mealie:** inloggen via Authelia; standaardaccount `changeme@example.com` verwijderen; API-token aanmaken, in `.env` zetten (`MEALIE_API_KEY`) en `docker compose up -d`; de pipeline zet de recepten erin. Groep en huishouden niet privé, zodat `/g/home` publiek is.
+13. **Uptime Kuma:** beheerdersaccount, HTTP-monitors (interne URL's met `http://`, zie infopagina), statuspagina met slug `selfhost`, eigen login uit (Authelia staat ervoor), twee push-monitors `Backup lokaal` en `Backup Azure` met interval 90000 s. Optioneel eigen CSS voor de statuspagina.
+14. **Azure Storage:** opslagaccount (Standard, LRS, Hot, geen anonieme toegang) met een privé-container `selfhost-backup`.
+15. **Backrest:** instance-ID `selfhost`, eigen login uit; repositories `lokaal` (`/lokaal/restic`) en `azure` (`azure:selfhost-backup:/` met `AZURE_ACCOUNT_NAME` en `AZURE_ACCOUNT_KEY`); plannen `nachtelijk-lokaal` (03:00) en `nachtelijk-azure` (03:30) op `/bron`, retentie 7/4/6; per plan een hook `CONDITION_SNAPSHOT_SUCCESS` met `wget -q -O /dev/null "http://uptime-kuma:3001/api/push/<token>?status=up&msg=OK"`.
+
+**Een extra gebruiker toevoegen** (bv. het lectoraccount)
+```bash
+cd /opt/selfhost
+read -rs -p "Wachtwoord: " PW; echo
+HASH=$(docker run --rm authelia/authelia:4.39.28 authelia crypto hash generate argon2 --password "$PW" | grep -o '\$argon2id\$[^ ]*'); unset PW
+sudo -u deploy nano authelia/secrets/users_database.yml   # blok toevoegen, password: "<HASH>", groups: [admins]
+sudo -u deploy docker compose restart authelia
+```
+
+**Restore-test:** in Backrest `/bron/dumps` uit een snapshot terugzetten naar `/lokaal/restore-test`, daarna in GitHub *Actions → Restore-test → Run workflow*.
+
